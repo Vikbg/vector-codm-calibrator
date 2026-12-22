@@ -1,0 +1,50 @@
+import Foundation
+
+struct CaptureQuality: Equatable, Sendable {
+    private(set) var sampleCount = 0
+    private(set) var estimatedFramesPerSecond = 0.0
+    private var recentTimestamps: [TimeInterval] = []
+
+    mutating func recordSample(at timestamp: TimeInterval) {
+        guard timestamp.isFinite else { return }
+        if let latest = recentTimestamps.last, timestamp <= latest {
+            return
+        }
+
+        sampleCount += 1
+        recentTimestamps.append(timestamp)
+        let cutoff = timestamp - 1
+        recentTimestamps.removeAll { $0 < cutoff }
+
+        guard let first = recentTimestamps.first,
+              timestamp > first,
+              recentTimestamps.count > 1
+        else {
+            estimatedFramesPerSecond = 0
+            return
+        }
+
+        estimatedFramesPerSecond = Double(recentTimestamps.count - 1) / (timestamp - first)
+    }
+}
+
+enum CaptureSamplingMode: String, CaseIterable, Hashable, Identifiable {
+    case economy
+    case precision
+
+    var id: String { rawValue }
+
+    var framesPerSecond: Int32 {
+        switch self {
+        case .economy: 15
+        case .precision: 30
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .economy: "Économique · 15 i/s"
+        case .precision: "Précision · 30 i/s"
+        }
+    }
+}
