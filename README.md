@@ -1,5 +1,7 @@
 # VECTOR
 
+Repository: `vector-codm-calibrator`.
+
 VECTOR is a native iOS research prototype for measuring a player's CODM training performance and testing sensitivity changes experimentally. It is an independent project and is not affiliated with or endorsed by Activision or Tencent.
 
 ## Current milestone
