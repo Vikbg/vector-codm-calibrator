@@ -1,6 +1,8 @@
 import Combine
 import CoreMedia
 import Foundation
+
+#if canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
 import ScreenCaptureKit
 
 @MainActor
@@ -259,3 +261,43 @@ private final class ScreenSampleOutput: NSObject, SCStreamOutput, @unchecked Sen
 private struct PickerSelection: @unchecked Sendable {
     let filter: SCContentFilter
 }
+#else
+@MainActor
+final class ScreenCaptureEngine: ObservableObject {
+    enum State: Equatable {
+        case idle
+        case requestingPermission
+        case starting
+        case capturing
+        case stopping
+        case failed(String)
+
+        var title: String {
+            switch self {
+            case .idle: "Prêt"
+            case .requestingPermission: "Autorisation système"
+            case .starting: "Démarrage"
+            case .capturing: "Capture active"
+            case .stopping: "Arrêt"
+            case .failed: "Capture indisponible"
+            }
+        }
+
+        var isCapturing: Bool { false }
+        var isBusy: Bool { false }
+    }
+
+    @Published private(set) var state: State = .idle
+    @Published private(set) var sampleCount = 0
+    @Published private(set) var capturedFramesPerSecond = 0.0
+    @Published var samplingMode: CaptureSamplingMode = .economy
+
+    func requestCapture() {
+        state = .failed("ScreenCaptureKit n'est pas disponible dans le simulateur. Testez la capture sur un iPhone iOS 27.")
+    }
+
+    func stopCapture() {
+        state = .idle
+    }
+}
+#endif
