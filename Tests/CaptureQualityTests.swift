@@ -15,6 +15,7 @@ final class CaptureQualityTests: XCTestCase {
     func testDropsNonFiniteAndNonMonotonicTimestamps() {
         var quality = CaptureQuality()
         quality.recordSample(at: 1)
+        quality.recordSample(at: 1)
         quality.recordSample(at: 0.5)
         quality.recordSample(at: .infinity)
         quality.recordSample(at: 1.5)
@@ -31,5 +32,15 @@ final class CaptureQualityTests: XCTestCase {
 
         XCTAssertEqual(quality.sampleCount, 3)
         XCTAssertEqual(quality.estimatedFramesPerSecond, 0)
+    }
+
+    func testRetainedTimestampWindowIsBoundedAtHighRates() {
+        var quality = CaptureQuality()
+        for index in 0..<2_000 {
+            quality.recordSample(at: Double(index) / 1_000)
+        }
+
+        XCTAssertEqual(quality.sampleCount, 2_000)
+        XCTAssertEqual(quality.estimatedFramesPerSecond, 1_000, accuracy: 0.001)
     }
 }

@@ -9,11 +9,17 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
         run: |
+          XCODE_VERSION="$(xcodebuild -version | awk '/^Xcode / {print $2}')"
+          XCODE_MAJOR="${XCODE_VERSION%%.*}"
+          if [ "$XCODE_MAJOR" -lt 27 ]; then
+            echo "Xcode 27 or later is required; found $XCODE_VERSION" >&2
+            exit 1
+          fi
           xcodebuild -version
           xcode-select -p
       - name: Install XcodeGen

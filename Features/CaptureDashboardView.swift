@@ -50,13 +50,13 @@ struct CaptureDashboardView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Picker("Échantillonnage", selection: $capture.samplingMode) {
+            Picker("Cadence maximale demandée", selection: $capture.samplingMode) {
                 ForEach(CaptureSamplingMode.allCases) { mode in
                     Text(mode.title).tag(mode)
                 }
             }
             .pickerStyle(.menu)
-            .disabled(capture.state != .idle)
+            .disabled(capture.state.isBusy)
 
             if capture.state.isCapturing {
                 Button(role: .destructive, action: capture.stopCapture) {

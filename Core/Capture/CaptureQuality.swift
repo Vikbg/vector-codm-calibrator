@@ -1,6 +1,8 @@
 import Foundation
 
 struct CaptureQuality: Equatable, Sendable {
+    private static let maximumRetainedTimestamps = 120
+
     private(set) var sampleCount = 0
     private(set) var estimatedFramesPerSecond = 0.0
     private var recentTimestamps: [TimeInterval] = []
@@ -15,6 +17,9 @@ struct CaptureQuality: Equatable, Sendable {
         recentTimestamps.append(timestamp)
         let cutoff = timestamp - 1
         recentTimestamps.removeAll { $0 < cutoff }
+        if recentTimestamps.count > Self.maximumRetainedTimestamps {
+            recentTimestamps.removeFirst(recentTimestamps.count - Self.maximumRetainedTimestamps)
+        }
 
         guard let first = recentTimestamps.first,
               timestamp > first,

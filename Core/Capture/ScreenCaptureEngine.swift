@@ -28,6 +28,15 @@ final class ScreenCaptureEngine: NSObject, ObservableObject {
             if case .capturing = self { return true }
             return false
         }
+
+        var isBusy: Bool {
+            switch self {
+            case .requestingPermission, .starting, .capturing, .stopping:
+                true
+            case .idle, .failed:
+                false
+            }
+        }
     }
 
     @Published private(set) var state: State = .idle
@@ -101,6 +110,7 @@ final class ScreenCaptureEngine: NSObject, ObservableObject {
         let configuration = SCStreamConfiguration()
         configuration.capturesAudio = false
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: samplingMode.framesPerSecond)
+        configuration.queueDepth = 3
 
         let nextStream = SCStream(filter: filter, configuration: configuration, delegate: self)
         let output = ScreenSampleOutput { [weak self] count, framesPerSecond in
@@ -114,8 +124,10 @@ final class ScreenCaptureEngine: NSObject, ObservableObject {
             stream = nextStream
             sampleOutput = output
             try await nextStream.startCapture()
+            guard self.stream === nextStream else { return }
             state = .capturing
         } catch {
+            guard self.stream === nextStream || state == .starting else { return }
             stream = nil
             sampleOutput = nil
             state = .failed("Le système n'a pas démarré la capture : \(error.localizedDescription)")
@@ -124,6 +136,7 @@ final class ScreenCaptureEngine: NSObject, ObservableObject {
     }
 
     private func updateSampleStatistics(count: Int, framesPerSecond: Double) {
+        guard count >= sampleCount else { return }
         sampleCount = count
         capturedFramesPerSecond = framesPerSecond
     }
@@ -203,6 +216,27 @@ private final class ScreenSampleOutput: NSObject, SCStreamOutput, @unchecked Sen
         of type: SCStreamOutputType
     ) {
         guard type == .screen, sampleBuffer.isValid else { return }
+        guard CMSampleBufferGetImageBuffer(sampleBuffer) != nil else { return }
+        guard let attachments = CMSampleBufferGetSampleAttachmentsArray(
+            sampleBuffer,
+            createIfNecessary: false
+        ) as? [[SCStreamFrameInfo: Any]],
+              let frameInfo = attachments.first,
+              let rawStatus = frameInfo[.status]
+        else {
+            return
+        }
+
+        let frameStatus: SCFrameStatus?
+        if let status = rawStatus as? SCFrameStatus {
+            frameStatus = status
+        } else if let rawValue = rawStatus as? Int {
+            frameStatus = SCFrameStatus(rawValue: rawValue)
+        } else {
+            frameStatus = nil
+        }
+        guard frameStatus == .complete || frameStatus == .started else { return }
+
         let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
         guard timestamp.isFinite else { return }
 
