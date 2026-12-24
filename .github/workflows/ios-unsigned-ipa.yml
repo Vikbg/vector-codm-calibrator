@@ -4,12 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - 'Core/**'
-      - 'Features/**'
-      - 'App/**'
-      - 'project.yml'
-      - '.github/workflows/ios-unsigned-ipa.yml'
+  pull_request:
+    branches: [main]
 
 jobs:
   build-unsigned-ipa:
@@ -53,15 +49,16 @@ jobs:
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/VECTOR.app"
           if [ ! -d "$APP_PATH" ]; then
             echo "Expected app bundle not found at $APP_PATH" >&2
-            find build/DerivedData/Build/Products -maxdepth 3 >&2
+            find build/DerivedData/Build/Products -maxdepth 3 >&2 || true
             exit 1
           fi
           rm -rf build/unsigned-ipa build/VECTOR-unsigned.ipa
           mkdir -p build/unsigned-ipa/Payload
           cp -R "$APP_PATH" build/unsigned-ipa/Payload/VECTOR.app
           (cd build/unsigned-ipa && zip -qr ../VECTOR-unsigned.ipa Payload)
+          test -f build/VECTOR-unsigned.ipa
           ls -lh build/VECTOR-unsigned.ipa
-          unzip -l build/VECTOR-unsigned.ipa | head -n 30
+          unzip -l build/VECTOR-unsigned.ipa
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
