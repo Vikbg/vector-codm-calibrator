@@ -26,10 +26,11 @@ final class AdaptiveSamplerAndImportTests: XCTestCase {
     func testSyntheticImportUsesSamePipelineContract() async throws {
         let engine = VideoImportEngine()
         let frames = SyntheticSequenceFactory.irregularIntervals()
-        var received: [TimeInterval] = []
+        let collector = TimestampCollector()
         let summary = try await engine.processSyntheticFrames(frames, samplingMode: .highPrecision) { frame in
-            received.append(frame.timestamp)
+            await collector.append(frame.timestamp)
         }
+        let received = await collector.values
         XCTAssertEqual(summary.capturedSampleCount, frames.count)
         XCTAssertEqual(summary.analyzedSampleCount, received.count)
         XCTAssertFalse(received.isEmpty)
@@ -55,10 +56,11 @@ final class AdaptiveSamplerAndImportTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
 
         let engine = VideoImportEngine()
-        var count = 0
+        let counter = FrameCounter()
         let summary = try await engine.importVideo(at: url, samplingMode: .highPrecision) { _ in
-            count += 1
+            await counter.increment()
         }
+        let count = await counter.value
         XCTAssertGreaterThan(summary.capturedSampleCount, 0)
         XCTAssertEqual(summary.analyzedSampleCount, count)
     }
@@ -95,5 +97,21 @@ final class AdaptiveSamplerAndImportTests: XCTestCase {
         if writer.status != .completed {
             throw NSError(domain: "VECTORTests", code: 1, userInfo: [NSLocalizedDescriptionKey: writer.error?.localizedDescription ?? "writer failed"])
         }
+    }
+}
+
+private actor TimestampCollector {
+    private(set) var values: [TimeInterval] = []
+
+    func append(_ value: TimeInterval) {
+        values.append(value)
+    }
+}
+
+private actor FrameCounter {
+    private(set) var value = 0
+
+    func increment() {
+        value += 1
     }
 }
