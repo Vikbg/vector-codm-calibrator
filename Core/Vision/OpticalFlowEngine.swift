@@ -27,6 +27,11 @@ final class OpticalFlowEngine: @unchecked Sendable {
             return OpticalFlowEstimate(medianDisplacement: .zero, confidence: 0, sampleCount: 0, method: "bootstrap")
         }
 
+        #if targetEnvironment(simulator)
+        // Vision optical flow has hung or stalled on some simulator runtimes.
+        // Simulator analysis uses deterministic block matching instead.
+        return blockMatch(from: previousBuffer, to: frame.buffer, reticle: reticle)
+        #else
         if CVPixelBufferGetWidth(previousBuffer) == frame.width,
            CVPixelBufferGetHeight(previousBuffer) == frame.height,
            let vision = visionFlow(from: previousBuffer, to: frame.buffer, reticle: reticle) {
@@ -34,6 +39,7 @@ final class OpticalFlowEngine: @unchecked Sendable {
         }
 
         return blockMatch(from: previousBuffer, to: frame.buffer, reticle: reticle)
+        #endif
     }
 
     private func visionFlow(from previous: CVPixelBuffer, to current: CVPixelBuffer, reticle: PixelPoint?) -> OpticalFlowEstimate? {

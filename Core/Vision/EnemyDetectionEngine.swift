@@ -168,6 +168,10 @@ final class EnemyDetectionEngine: @unchecked Sendable {
             return lostSample(at: frame.timestamp, fallback: lastSample?.detection)
         }
 
+        #if targetEnvironment(simulator)
+        consecutiveLosses += 1
+        return lostSample(at: frame.timestamp, fallback: lastSample?.detection)
+        #else
         let request = VNTrackObjectRequest(detectedObjectObservation: previous)
         request.trackingLevel = .accurate
 
@@ -199,6 +203,7 @@ final class EnemyDetectionEngine: @unchecked Sendable {
             consecutiveLosses += 1
             return lostSample(at: frame.timestamp, fallback: lastSample?.detection)
         }
+        #endif
     }
 
     private func updateKinematics(detection: TargetDetection, lost: Bool) -> TargetTrackSample {

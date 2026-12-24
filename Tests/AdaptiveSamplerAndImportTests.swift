@@ -39,15 +39,34 @@ final class AdaptiveSamplerAndImportTests: XCTestCase {
     func testPauseAndResumeDuringSyntheticImport() async throws {
         let engine = VideoImportEngine()
         let frames = SyntheticSequenceFactory.horizontalTracking(count: 6)
+        let counter = FrameCounter()
         let task = Task {
             try await engine.processSyntheticFrames(frames, samplingMode: .highPrecision) { _ in
-                await engine.pause()
+                await counter.increment()
+                // Pause only after the first analyzed frame. Pausing on every callback
+                // would re-enter the wait loop after the single resume below and hang.
+                if await counter.value == 1 {
+                    await engine.pause()
+                }
             }
         }
-        try await Task.sleep(nanoseconds: 30_000_000)
+
+        let deliveredFirstFrame = await waitUntil(timeoutSeconds: 2) {
+            await counter.value >= 1
+        }
+        XCTAssertTrue(deliveredFirstFrame, "Synthetic import never delivered the first frame.")
+        let enteredPause = await waitUntil(timeoutSeconds: 2) {
+            await engine.isPaused()
+        }
+        XCTAssertTrue(enteredPause, "Synthetic import never entered the paused state.")
         await engine.resume()
-        let summary = try await task.value
+
+        let summary = try await withTimeout(seconds: 5) {
+            try await task.value
+        }
         XCTAssertEqual(summary.capturedSampleCount, 6)
+        let analyzed = await counter.value
+        XCTAssertEqual(analyzed, 6)
     }
 
     func testVideoImportReadsGeneratedClip() async throws {
@@ -86,8 +105,11 @@ final class AdaptiveSamplerAndImportTests: XCTestCase {
         writer.startSession(atSourceTime: .zero)
 
         for frame in frames {
-            while !input.isReadyForMoreMediaData {
-                try await Task.sleep(nanoseconds: 5_000_000)
+            let ready = await waitUntil(timeoutSeconds: 3) {
+                input.isReadyForMoreMediaData
+            }
+            guard ready else {
+                throw NSError(domain: "VECTORTests", code: 2, userInfo: [NSLocalizedDescriptionKey: "AVAssetWriter never became ready for more media data."])
             }
             let time = CMTime(seconds: frame.timestamp, preferredTimescale: 600)
             XCTAssertTrue(adaptor.append(frame.buffer, withPresentationTime: time))
@@ -113,5 +135,34 @@ private actor FrameCounter {
 
     func increment() {
         value += 1
+    }
+}
+
+private func waitUntil(timeoutSeconds: TimeInterval, condition: () async -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeoutSeconds)
+    while Date() < deadline {
+        if await condition() {
+            return true
+        }
+        try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+    return await condition()
+}
+
+private func withTimeout<T: Sendable>(
+    seconds: TimeInterval,
+    operation: @escaping @Sendable () async throws -> T
+) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask {
+            try await operation()
+        }
+        group.addTask {
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            throw NSError(domain: "VECTORTests", code: 3, userInfo: [NSLocalizedDescriptionKey: "Timed out after \(seconds)s"])
+        }
+        let result = try await group.next()!
+        group.cancelAll()
+        return result
     }
 }

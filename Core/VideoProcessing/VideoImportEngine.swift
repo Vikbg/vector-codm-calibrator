@@ -42,6 +42,10 @@ actor VideoImportEngine {
         paused = false
     }
 
+    func isPaused() -> Bool {
+        paused
+    }
+
     func importVideo(
         at url: URL,
         samplingMode: AnalysisPrecisionMode,
@@ -88,8 +92,9 @@ actor VideoImportEngine {
 
             let sample: CMReadySampleBuffer<CMSampleBuffer.DynamicContent>?
             do {
-                sample = try await provider.next()
+                sample = try await nextSample(from: provider, timeoutSeconds: 8)
             } catch {
+                reader.cancelReading()
                 throw VideoImportError.readerFailed(error.localizedDescription)
             }
             guard let sample else { break }
@@ -127,6 +132,24 @@ actor VideoImportEngine {
             capturedFramesPerSecond: captured.estimatedFramesPerSecond,
             analyzedFramesPerSecond: analyzed.estimatedFramesPerSecond
         )
+    }
+
+    private func nextSample(
+        from provider: AVAssetReaderOutput.Provider<CMReadySampleBuffer<CMSampleBuffer.DynamicContent>>,
+        timeoutSeconds: TimeInterval
+    ) async throws -> CMReadySampleBuffer<CMSampleBuffer.DynamicContent>? {
+        try await withThrowingTaskGroup(of: CMReadySampleBuffer<CMSampleBuffer.DynamicContent>?.self) { group in
+            group.addTask {
+                try await provider.next()
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+                throw VideoImportError.readerFailed("Lecture d’une image vidéo trop longue.")
+            }
+            let sample = try await group.next()!
+            group.cancelAll()
+            return sample
+        }
     }
 
     func processSyntheticFrames(
