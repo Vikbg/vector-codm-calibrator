@@ -71,41 +71,58 @@ final class AdaptiveSamplerAndImportTests: XCTestCase {
     }
 
     func testVideoImportReadsGeneratedClip() async throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("vector-synth-\(UUID().uuidString).mp4")
-        try await writeSyntheticMovie(to: url, frames: SyntheticSequenceFactory.horizontalTracking(count: 8, lagFrames: 0))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("vector-synth-\(UUID().uuidString).mov")
+        let frames = SyntheticSequenceFactory.horizontalTracking(count: 8, lagFrames: 0)
+        try await writeSyntheticMovie(to: url, frames: frames)
         defer { try? FileManager.default.removeItem(at: url) }
 
         let engine = VideoImportEngine()
-        let counter = FrameCounter()
-        let summary = try await engine.importVideo(at: url, samplingMode: .highPrecision) { _ in
-            await counter.increment()
+        let collector = ImportedFrameCollector()
+        let summary = try await engine.importVideo(at: url, samplingMode: .highPrecision) { frame in
+            await collector.append(frame)
         }
-        let count = await counter.value
+        let imported = await collector.frames
         XCTAssertGreaterThan(summary.capturedSampleCount, 0)
-        XCTAssertEqual(summary.analyzedSampleCount, count)
+        XCTAssertEqual(summary.analyzedSampleCount, imported.count)
+        XCTAssertEqual(imported.first?.width, frames[0].width)
+        XCTAssertEqual(imported.first?.height, frames[0].height)
+        XCTAssertGreaterThan(summary.duration, 0)
     }
 
+    /// Motion JPEG avoids the simulator H.264 encoder/decoder stall that can block
+    /// the first AVAssetWriter/AVAssetReader session for about a minute.
     private func writeSyntheticMovie(to url: URL, frames: [PixelFrame]) async throws {
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let settings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoCodecKey: AVVideoCodecType.jpeg,
             AVVideoWidthKey: frames[0].width,
             AVVideoHeightKey: frames[0].height
         ]
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
-        let receiver = writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: nil)
+        input.expectsMediaDataInRealTime = false
+        let receiver = writer.inputPixelBufferReceiver(
+            for: input,
+            pixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: frames[0].width,
+                kCVPixelBufferHeightKey as String: frames[0].height
+            ]
+        )
         try writer.start()
         writer.startSession(atSourceTime: .zero)
 
+        var lastTime = CMTime.zero
         for frame in frames {
             guard let copied = PixelBufferCopy.copy(frame.buffer) else {
                 throw NSError(domain: "VECTORTests", code: 7, userInfo: [NSLocalizedDescriptionKey: "Unable to copy a synthetic frame for writing."])
             }
             let time = CMTime(seconds: frame.timestamp, preferredTimescale: 600)
             try await receiver.append(CVReadOnlyPixelBuffer(unsafeBuffer: copied), with: time)
+            lastTime = time
         }
 
         receiver.finish()
+        writer.endSession(atSourceTime: lastTime)
         await writer.finishWriting()
         if writer.status != .completed {
             throw NSError(domain: "VECTORTests", code: 1, userInfo: [NSLocalizedDescriptionKey: writer.error?.localizedDescription ?? "writer failed"])
@@ -126,6 +143,19 @@ private actor FrameCounter {
 
     func increment() {
         value += 1
+    }
+}
+
+private actor ImportedFrameCollector {
+    struct Snapshot: Sendable {
+        var width: Int
+        var height: Int
+    }
+
+    private(set) var frames: [Snapshot] = []
+
+    func append(_ frame: PixelFrame) {
+        frames.append(Snapshot(width: frame.width, height: frame.height))
     }
 }
 
