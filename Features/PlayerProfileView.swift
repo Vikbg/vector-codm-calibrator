@@ -4,6 +4,8 @@ import UIKit
 struct PlayerProfileView: View {
     @ObservedObject var session: SessionManager
     @State private var exportMessage: String?
+    @State private var retainImportedVideo = false
+    @State private var retainAnalysisFrames = false
 
     var body: some View {
         NavigationStack {
@@ -33,16 +35,43 @@ struct PlayerProfileView: View {
 
                     VECTORCard {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("Confidentialité")
+                            Text("Checklist CODM")
                                 .font(.headline)
-                            Text("Les vidéos ne sont pas conservées par défaut. L’historique local peut être entièrement supprimé.")
+                            Text("Copiez la liste, puis saisissez chaque valeur à la main dans CODM. VECTOR ne modifie jamais les réglages du jeu.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
+                            Button("Copier la checklist complète") {
+                                UIPasteboard.general.string = session.sensitivityChecklistText()
+                                exportMessage = "Checklist copiée. Les modifications restent manuelles."
+                            }
+                        }
+                    }
+
+                    SessionProgressChart(sessions: session.sessions)
+
+                    VECTORCard {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Confidentialité")
+                                .font(.headline)
+                            Text("Aucune analytique, aucun envoi réseau. Les vidéos ne sont pas conservées par défaut. L’historique local peut être exporté ou entièrement effacé.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Toggle("Conserver la vidéo importée", isOn: $retainImportedVideo)
+                            Toggle("Conserver les images d’analyse", isOn: $retainAnalysisFrames)
+                            Text("Analytique : désactivée en permanence.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Button("Exporter l’état local en JSON") {
+                                Task { await exportJSON() }
+                            }
                             Button("Exporter le dernier rapport en CSV") {
                                 exportCSV()
                             }
                             Button("Supprimer l’historique", role: .destructive) {
                                 Task { await session.deleteHistory() }
+                            }
+                            Button("Effacer toutes les données locales", role: .destructive) {
+                                Task { await session.wipeAllLocalData() }
                             }
                             if let exportMessage {
                                 Text(exportMessage)
@@ -58,7 +87,35 @@ struct PlayerProfileView: View {
             }
             .background(VECTORTheme.background)
             .navigationTitle("Profil joueur")
+            .onAppear {
+                retainImportedVideo = session.privacy.retainImportedVideo
+                retainAnalysisFrames = session.privacy.retainAnalysisFrames
+            }
+            .onChange(of: retainImportedVideo) { _, _ in
+                persistPrivacy()
+            }
+            .onChange(of: retainAnalysisFrames) { _, _ in
+                persistPrivacy()
+            }
         }
+    }
+
+    private func persistPrivacy() {
+        Task {
+            await session.updatePrivacy(
+                retainImportedVideo: retainImportedVideo,
+                retainAnalysisFrames: retainAnalysisFrames
+            )
+        }
+    }
+
+    private func exportJSON() async {
+        guard let json = await session.exportLocalJSON() else {
+            exportMessage = "Export JSON impossible."
+            return
+        }
+        UIPasteboard.general.string = json
+        exportMessage = "JSON local copié dans le presse-papiers."
     }
 
     private func exportCSV() {

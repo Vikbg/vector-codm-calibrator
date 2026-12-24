@@ -13,6 +13,10 @@ struct LiveSessionView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     captureCard
                     telemetryCard
+                    AimTrajectoryChart(
+                        series: session.latestErrorSeries,
+                        calibration: session.angularCalibration
+                    )
                     importCard
                     privacyCard
                 }
@@ -27,8 +31,14 @@ struct LiveSessionView: View {
         }
         .fileImporter(isPresented: $importerPresented, allowedContentTypes: [.movie]) { result in
             if case let .success(url) = result {
-                Task { await session.importVideo(from: url) }
+                Task { await session.prepareImportedClip(from: url) }
             }
+        }
+        .sheet(isPresented: Binding(
+            get: { session.pendingClip != nil },
+            set: { if !$0 { session.cancelClipCalibration() } }
+        )) {
+            ClipCalibrationView(session: session)
         }
     }
 
@@ -126,6 +136,9 @@ struct LiveSessionView: View {
                     Label("Importer depuis Photos", systemImage: "film")
                 }
                 Button("Importer un fichier") { importerPresented = true }
+                Text("Après l’import, un aperçu permet de sélectionner la cible ou d’ajuster le réticule avant l’analyse.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 if let summary = session.importSummary {
                     Text("Import : \(summary.analyzedSampleCount) images analysées en \(String(format: "%.2f", summary.duration)) s")
                         .font(.footnote)
@@ -163,7 +176,7 @@ struct LiveSessionView: View {
     private func importPickedVideo(_ item: PhotosPickerItem) async {
         do {
             guard let movie = try await item.loadTransferable(type: VideoFileTransfer.self) else { return }
-            await session.importVideo(from: movie.url)
+            await session.prepareImportedClip(from: movie.url)
         } catch {
             session.lastError = error.localizedDescription
         }

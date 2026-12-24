@@ -7,4 +7,12 @@ build/
 *.xcarchive
 *.mobileprovision
 *.p12
+*.p8
+*.cer
+*.certSigningRequest
+ExportOptions.plist
+AuthKey_*.p8
+*.mlmodel
+*.mlpackage
+*.mlmodelc
 .env

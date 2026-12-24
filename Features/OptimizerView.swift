@@ -21,6 +21,9 @@ struct OptimizerView: View {
                         }
                     }
 
+                    gpCard
+                    abaCard
+
                     if let recommendation = session.latestReport?.recommendation {
                         VECTORCard {
                             VStack(alignment: .leading, spacing: 10) {
@@ -74,6 +77,73 @@ struct OptimizerView: View {
             }
             .background(VECTORTheme.background)
             .navigationTitle("Optimizer")
+        }
+    }
+
+    private var gpCard: some View {
+        VECTORCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Coût prédit J(S)")
+                    .font(.headline)
+                let curve = ChartSeriesBuilder.gaussianProcessCurve(
+                    process: session.currentOptimizer.process,
+                    bounds: session.currentOptimizer.bounds
+                )
+                let trials = ChartSeriesBuilder.observedTrials(session.optimizerArchive.trials)
+                if session.optimizerArchive.trials.isEmpty {
+                    Text("La courbe et la bande d’incertitude apparaîtront après les premiers essais.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Chart {
+                        ForEach(curve) { point in
+                            AreaMark(
+                                x: .value("Sensibilité", point.sensitivity),
+                                yStart: .value("Bas", point.lower),
+                                yEnd: .value("Haut", point.upper)
+                            )
+                            .foregroundStyle(VECTORTheme.accent.opacity(0.18))
+                            LineMark(
+                                x: .value("Sensibilité", point.sensitivity),
+                                y: .value("J(S)", point.mean)
+                            )
+                            .foregroundStyle(VECTORTheme.accent)
+                        }
+                        ForEach(trials) { trial in
+                            PointMark(
+                                x: .value("Sensibilité", trial.sensitivity),
+                                y: .value("Coût observé", trial.cost)
+                            )
+                            .foregroundStyle(VECTORTheme.warning)
+                        }
+                    }
+                    .frame(height: 200)
+                    Text("Bande : moyenne ± 1,96 σ du processus gaussien. Les points sont les essais observés.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var abaCard: some View {
+        VECTORCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Comparaison A/B/A")
+                    .font(.headline)
+                let bars = ChartSeriesBuilder.abaComparison(session.optimizerArchive.trials)
+                Chart(bars) { bar in
+                    BarMark(
+                        x: .value("Phase", bar.title),
+                        y: .value("Coût moyen", bar.meanCost)
+                    )
+                    .foregroundStyle(bar.phase == .candidateB ? VECTORTheme.warning : VECTORTheme.accent)
+                }
+                .frame(height: 160)
+                Text("A est la référence, B le candidat, puis A à nouveau. Une recommandation exige que B batte le bruit observé.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

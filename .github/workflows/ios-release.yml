@@ -1,0 +1,146 @@
+name: iOS Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      export_method:
+        description: Export method written into ExportOptions.plist
+        type: choice
+        required: true
+        default: app-store
+        options:
+          - app-store
+          - development
+          - ad-hoc
+      upload_to_testflight:
+        description: Upload the exported IPA to TestFlight with the App Store Connect API key
+        type: boolean
+        required: true
+        default: false
+
+jobs:
+  archive-and-export:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          XCODE_VERSION="$(xcodebuild -version | awk '/^Xcode / {print $2}')"
+          XCODE_MAJOR="${XCODE_VERSION%%.*}"
+          if [ "$XCODE_MAJOR" -lt 27 ]; then
+            echo "Xcode 27 or later is required; found $XCODE_VERSION" >&2
+            exit 1
+          fi
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Run unit tests
+        run: >-
+          xcodebuild test
+          -project VECTOR.xcodeproj
+          -scheme VECTOR
+          -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+          -test-timeouts-enabled YES
+          -default-test-execution-time-allowance 30
+          -maximum-test-execution-time-allowance 60
+          CODE_SIGNING_ALLOWED=NO
+
+      - name: Import signing assets into a temporary keychain
+        env:
+          IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${IOS_CERTIFICATE_P12_BASE64}" ] || [ -z "${IOS_CERTIFICATE_PASSWORD}" ] || [ -z "${IOS_PROVISIONING_PROFILE_BASE64}" ] || [ -z "${IOS_TEAM_ID}" ]; then
+            echo "Missing signing secrets. Configure IOS_CERTIFICATE_P12_BASE64, IOS_CERTIFICATE_PASSWORD, IOS_PROVISIONING_PROFILE_BASE64, and IOS_TEAM_ID." >&2
+            exit 1
+          fi
+
+          SIGNING_DIR="$RUNNER_TEMP/vector-signing"
+          KEYCHAIN_PATH="$RUNNER_TEMP/vector-signing.keychain-db"
+          KEYCHAIN_PASSWORD="${IOS_KEYCHAIN_PASSWORD:-$(openssl rand -base64 24)}"
+          mkdir -p "$SIGNING_DIR"
+          echo "$KEYCHAIN_PATH" > "$RUNNER_TEMP/vector-keychain-path"
+          echo "$KEYCHAIN_PASSWORD" > "$RUNNER_TEMP/vector-keychain-password"
+
+          python3 -c 'import base64,os,sys; open(sys.argv[1],"wb").write(base64.b64decode(os.environ["IOS_CERTIFICATE_P12_BASE64"]))' "$SIGNING_DIR/certificate.p12"
+          python3 -c 'import base64,os,sys; open(sys.argv[1],"wb").write(base64.b64decode(os.environ["IOS_PROVISIONING_PROFILE_BASE64"]))' "$SIGNING_DIR/profile.mobileprovision"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$SIGNING_DIR/certificate.p12" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain
+
+          PROFILE_PLIST="$SIGNING_DIR/profile.plist"
+          security cms -D -i "$SIGNING_DIR/profile.mobileprovision" > "$PROFILE_PLIST"
+          PROFILE_UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$PROFILE_PLIST")"
+          PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :Name' "$PROFILE_PLIST")"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$SIGNING_DIR/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
+
+          echo "IOS_TEAM_ID=$IOS_TEAM_ID" >> "$GITHUB_ENV"
+          echo "PROVISIONING_PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+
+      - name: Archive and export IPA
+        env:
+          EXPORT_METHOD: ${{ inputs.export_method }}
+          TEAM_ID: ${{ env.IOS_TEAM_ID }}
+          BUNDLE_ID: app.vector.codmcalibrator
+          PROVISIONING_PROFILE_NAME: ${{ env.PROVISIONING_PROFILE_NAME }}
+        run: |
+          chmod +x scripts/export-ipa.sh
+          scripts/export-ipa.sh
+          IPA="$(find build/ipa -name '*.ipa' | head -n 1)"
+          echo "IPA_PATH=$IPA" >> "$GITHUB_ENV"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VECTOR-ipa
+          path: build/ipa/*.ipa
+          if-no-files-found: error
+
+      - name: Upload to TestFlight
+        if: ${{ inputs.upload_to_testflight }}
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ASC_API_KEY_ID}" ] || [ -z "${ASC_API_ISSUER_ID}" ] || [ -z "${ASC_API_KEY_P8_BASE64}" ]; then
+            echo "TestFlight upload requested but ASC_API_KEY_ID, ASC_API_ISSUER_ID, or ASC_API_KEY_P8_BASE64 is missing." >&2
+            exit 1
+          fi
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          python3 -c 'import base64,os,sys; open(sys.argv[1],"wb").write(base64.b64decode(os.environ["ASC_API_KEY_P8_BASE64"]))' "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_API_KEY_ID}.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_API_KEY_ID}.p8"
+          xcrun altool --upload-app -f "$IPA_PATH" -t ios --apiKey "$ASC_API_KEY_ID" --apiIssuer "$ASC_API_ISSUER_ID"
+
+      - name: Clean temporary keychain and signing files
+        if: always()
+        run: |
+          set +e
+          if [ -f "$RUNNER_TEMP/vector-keychain-path" ]; then
+            KEYCHAIN_PATH="$(cat "$RUNNER_TEMP/vector-keychain-path")"
+            security delete-keychain "$KEYCHAIN_PATH"
+          fi
+          rm -rf "$RUNNER_TEMP/vector-signing"
+          rm -f "$RUNNER_TEMP/vector-keychain-path" "$RUNNER_TEMP/vector-keychain-password"
+          rm -f "$HOME/.appstoreconnect/private_keys"/AuthKey_*.p8
+          rm -rf "$HOME/Library/MobileDevice/Provisioning Profiles"
+          rm -f build/ExportOptions.plist
