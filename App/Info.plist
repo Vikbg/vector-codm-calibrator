@@ -6,6 +6,10 @@
 	<string>VECTOR</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>VECTOR capture votre écran uniquement pendant une session que vous démarrez afin de mesurer votre entraînement localement.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>VECTOR lit le gyroscope uniquement pendant un exercice gyroscopique que vous démarrez, afin de comparer le mouvement de l’appareil aux images analysées localement.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>VECTOR importe un enregistrement d’entraînement que vous choisissez, l’analyse localement et ne l’envoie jamais vers un serveur.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>screen-capture</string>

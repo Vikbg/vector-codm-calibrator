@@ -26,10 +26,17 @@ jobs:
         run: brew install xcodegen
       - name: Generate project
         run: xcodegen generate
-      - name: Build and test
+      - name: Build and test simulator
         run: >-
           xcodebuild test
           -project VECTOR.xcodeproj
           -scheme VECTOR
           -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+          CODE_SIGNING_ALLOWED=NO
+      - name: Build device binary without signing
+        run: >-
+          xcodebuild build
+          -project VECTOR.xcodeproj
+          -scheme VECTOR
+          -destination 'generic/platform=iOS'
           CODE_SIGNING_ALLOWED=NO

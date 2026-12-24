@@ -1,55 +1,33 @@
 import Combine
 import CoreMedia
+import CoreVideo
 import Foundation
+
+protocol FrameConsumer: AnyObject, Sendable {
+    func consume(_ frame: PixelFrame)
+}
 
 #if canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
 import ScreenCaptureKit
 
 @MainActor
 final class ScreenCaptureEngine: NSObject, ObservableObject {
-    enum State: Equatable {
-        case idle
-        case requestingPermission
-        case starting
-        case capturing
-        case stopping
-        case failed(String)
-
-        var title: String {
-            switch self {
-            case .idle: "Prêt"
-            case .requestingPermission: "Autorisation système"
-            case .starting: "Démarrage"
-            case .capturing: "Capture active"
-            case .stopping: "Arrêt"
-            case .failed: "Erreur de capture"
-            }
-        }
-
-        var isCapturing: Bool {
-            if case .capturing = self { return true }
-            return false
-        }
-
-        var isBusy: Bool {
-            switch self {
-            case .requestingPermission, .starting, .capturing, .stopping:
-                true
-            case .idle, .failed:
-                false
-            }
-        }
-    }
-
-    @Published private(set) var state: State = .idle
+    @Published private(set) var state: CaptureSessionState = .idle
     @Published private(set) var sampleCount = 0
     @Published private(set) var capturedFramesPerSecond = 0.0
-    @Published var samplingMode: CaptureSamplingMode = .economy
+    @Published private(set) var analyzedFramesPerSecond = 0.0
+    @Published private(set) var telemetry = SystemTelemetry.empty
+    @Published var samplingMode: CaptureSamplingMode = .economy {
+        didSet { sampleOutput?.updateSamplingMode(samplingMode) }
+    }
+
+    weak var frameConsumer: FrameConsumer?
 
     private var stream: SCStream?
     private var sampleOutput: ScreenSampleOutput?
     private var pickerRequestPending = false
     private let sampleQueue = DispatchQueue(label: "app.vector.capture.samples", qos: .userInitiated)
+    private var telemetryTimer: Timer?
 
     override init() {
         super.init()
@@ -57,7 +35,7 @@ final class ScreenCaptureEngine: NSObject, ObservableObject {
     }
 
     func requestCapture() {
-        guard state == .idle || isFailure else { return }
+        guard state == .idle || isRecoverable else { return }
         guard !pickerRequestPending, stream == nil else { return }
 
         pickerRequestPending = true
@@ -73,7 +51,24 @@ final class ScreenCaptureEngine: NSObject, ObservableObject {
         picker.present()
     }
 
+    func pauseCapture() {
+        guard state == .capturing else { return }
+        sampleOutput?.setPaused(true)
+        state = .paused
+        refreshTelemetry()
+    }
+
+    func resumeCapture() {
+        guard state == .paused, stream != nil else { return }
+        sampleOutput?.setPaused(false)
+        state = .capturing
+        refreshTelemetry()
+    }
+
     func stopCapture() {
+        telemetryTimer?.invalidate()
+        telemetryTimer = nil
+
         guard let stream else {
             pickerRequestPending = false
             state = .idle
@@ -97,9 +92,11 @@ final class ScreenCaptureEngine: NSObject, ObservableObject {
         }
     }
 
-    private var isFailure: Bool {
-        if case .failed = state { return true }
-        return false
+    private var isRecoverable: Bool {
+        switch state {
+        case .failed, .interrupted: true
+        default: false
+        }
     }
 
     private func startCapture(using filter: SCContentFilter) async {
@@ -108,18 +105,26 @@ final class ScreenCaptureEngine: NSObject, ObservableObject {
         state = .starting
         sampleCount = 0
         capturedFramesPerSecond = 0
+        analyzedFramesPerSecond = 0
 
         let configuration = SCStreamConfiguration()
+        // capturesAudio defaults to false. Microphone stays off unless the picker enables it.
         configuration.capturesAudio = false
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: samplingMode.framesPerSecond)
-        configuration.queueDepth = 3
+        // minimumFrameInterval and queueDepth are documented for macOS / Mac Catalyst.
+        // iOS 27 analysis rate is enforced by AdaptiveSampler after frames arrive.
+        if samplingMode == .economy {
+            configuration.width = 1280
+            configuration.height = 720
+            configuration.scalesToFit = true
+        }
 
         let nextStream = SCStream(filter: filter, configuration: configuration, delegate: self)
-        let output = ScreenSampleOutput { [weak self] count, framesPerSecond in
+        let output = ScreenSampleOutput(samplingMode: samplingMode) { [weak self] event in
             Task { @MainActor [weak self] in
-                self?.updateSampleStatistics(count: count, framesPerSecond: framesPerSecond)
+                self?.handle(event)
             }
         }
+        output.setConsumer(frameConsumer)
 
         do {
             try nextStream.addStreamOutput(output, type: .screen, sampleHandlerQueue: sampleQueue)
@@ -128,6 +133,7 @@ final class ScreenCaptureEngine: NSObject, ObservableObject {
             try await nextStream.startCapture()
             guard self.stream === nextStream else { return }
             state = .capturing
+            startTelemetryTimer()
         } catch {
             guard self.stream === nextStream || state == .starting else { return }
             stream = nil
@@ -137,18 +143,47 @@ final class ScreenCaptureEngine: NSObject, ObservableObject {
         }
     }
 
-    private func updateSampleStatistics(count: Int, framesPerSecond: Double) {
-        guard count >= sampleCount else { return }
-        sampleCount = count
-        capturedFramesPerSecond = framesPerSecond
+    private func handle(_ event: ScreenSampleOutput.Event) {
+        switch event {
+        case let .statistics(count, capturedFPS, analyzedFPS):
+            if count >= sampleCount {
+                sampleCount = count
+                capturedFramesPerSecond = capturedFPS
+                analyzedFramesPerSecond = analyzedFPS
+            }
+            refreshTelemetry()
+        }
+    }
+
+    private func startTelemetryTimer() {
+        telemetryTimer?.invalidate()
+        telemetryTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshTelemetry()
+            }
+        }
+        refreshTelemetry()
+    }
+
+    private func refreshTelemetry() {
+        telemetry = SystemTelemetry.current(
+            capturedFramesPerSecond: capturedFramesPerSecond,
+            analyzedFramesPerSecond: analyzedFramesPerSecond,
+            capturedSampleCount: sampleCount,
+            analyzedSampleCount: sampleOutput?.analyzedCount ?? 0,
+            droppedForSamplingCount: sampleOutput?.droppedCount ?? 0
+        )
     }
 
     private func finishCapture() {
+        telemetryTimer?.invalidate()
+        telemetryTimer = nil
         stream = nil
         sampleOutput = nil
         pickerRequestPending = false
         state = .idle
         SCContentSharingPicker.shared.isActive = false
+        refreshTelemetry()
     }
 }
 
@@ -196,20 +231,51 @@ extension ScreenCaptureEngine: @preconcurrency SCStreamDelegate {
             self.stream = nil
             self.sampleOutput = nil
             self.pickerRequestPending = false
-            self.state = .failed(message)
+            self.telemetryTimer?.invalidate()
+            self.telemetryTimer = nil
+            self.state = .interrupted(message)
             SCContentSharingPicker.shared.isActive = false
         }
     }
 }
 
 private final class ScreenSampleOutput: NSObject, SCStreamOutput, @unchecked Sendable {
-    private let lock = NSLock()
-    private let onUpdate: @Sendable (Int, Double) -> Void
-    private var quality = CaptureQuality()
-    private var lastPublishedTimestamp: TimeInterval?
+    enum Event: Sendable {
+        case statistics(count: Int, capturedFPS: Double, analyzedFPS: Double)
+    }
 
-    init(onUpdate: @escaping @Sendable (Int, Double) -> Void) {
+    private let lock = NSLock()
+    private let onUpdate: @Sendable (Event) -> Void
+    private var capturedQuality = CaptureQuality()
+    private var analyzedQuality = CaptureQuality()
+    private var sampler: AdaptiveSampler
+    private var paused = false
+    private var lastPublishedTimestamp: TimeInterval?
+    private weak var consumer: FrameConsumer?
+    private(set) var analyzedCount = 0
+    private(set) var droppedCount = 0
+
+    func setConsumer(_ consumer: FrameConsumer?) {
+        lock.lock()
+        self.consumer = consumer
+        lock.unlock()
+    }
+
+    init(samplingMode: CaptureSamplingMode, onUpdate: @escaping @Sendable (Event) -> Void) {
         self.onUpdate = onUpdate
+        self.sampler = AdaptiveSampler(targetFramesPerSecond: samplingMode.analysisMode.analysisFramesPerSecond)
+    }
+
+    func updateSamplingMode(_ mode: CaptureSamplingMode) {
+        lock.lock()
+        sampler = AdaptiveSampler(targetFramesPerSecond: mode.analysisMode.analysisFramesPerSecond)
+        lock.unlock()
+    }
+
+    func setPaused(_ paused: Bool) {
+        lock.lock()
+        self.paused = paused
+        lock.unlock()
     }
 
     nonisolated func stream(
@@ -218,7 +284,7 @@ private final class ScreenSampleOutput: NSObject, SCStreamOutput, @unchecked Sen
         of type: SCStreamOutputType
     ) {
         guard type == .screen, sampleBuffer.isValid else { return }
-        guard CMSampleBufferGetImageBuffer(sampleBuffer) != nil else { return }
+        guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         guard let attachments = CMSampleBufferGetSampleAttachmentsArray(
             sampleBuffer,
             createIfNecessary: false
@@ -243,17 +309,34 @@ private final class ScreenSampleOutput: NSObject, SCStreamOutput, @unchecked Sen
         guard timestamp.isFinite else { return }
 
         lock.lock()
-        quality.recordSample(at: timestamp)
+        capturedQuality.recordSample(at: timestamp)
+        let isPaused = paused
+        let shouldAnalyze = !isPaused && sampler.shouldAnalyze(timestamp: timestamp)
+        if shouldAnalyze {
+            analyzedQuality.recordSample(at: timestamp)
+            analyzedCount = analyzedQuality.sampleCount
+        } else if !isPaused {
+            droppedCount = sampler.rejectedCount
+        }
         let shouldPublish = lastPublishedTimestamp.map { timestamp - $0 >= 0.5 } ?? true
         if shouldPublish {
             lastPublishedTimestamp = timestamp
         }
-        let count = quality.sampleCount
-        let framesPerSecond = quality.estimatedFramesPerSecond
+        let count = capturedQuality.sampleCount
+        let capturedFPS = capturedQuality.estimatedFramesPerSecond
+        let analyzedFPS = analyzedQuality.estimatedFramesPerSecond
         lock.unlock()
 
+        if shouldAnalyze, let copied = PixelBufferCopy.copy(imageBuffer),
+           let frame = PixelFrame(buffer: copied, timestamp: timestamp, source: .liveCapture) {
+            lock.lock()
+            let consumer = self.consumer
+            lock.unlock()
+            consumer?.consume(frame)
+        }
+
         if shouldPublish {
-            onUpdate(count, framesPerSecond)
+            onUpdate(.statistics(count: count, capturedFPS: capturedFPS, analyzedFPS: analyzedFPS))
         }
     }
 }
@@ -264,37 +347,29 @@ private struct PickerSelection: @unchecked Sendable {
 #else
 @MainActor
 final class ScreenCaptureEngine: ObservableObject {
-    enum State: Equatable {
-        case idle
-        case requestingPermission
-        case starting
-        case capturing
-        case stopping
-        case failed(String)
-
-        var title: String {
-            switch self {
-            case .idle: "Prêt"
-            case .requestingPermission: "Autorisation système"
-            case .starting: "Démarrage"
-            case .capturing: "Capture active"
-            case .stopping: "Arrêt"
-            case .failed: "Capture indisponible"
-            }
-        }
-
-        var isCapturing: Bool { false }
-        var isBusy: Bool { false }
-    }
-
-    @Published private(set) var state: State = .idle
+    @Published private(set) var state: CaptureSessionState = .idle
     @Published private(set) var sampleCount = 0
     @Published private(set) var capturedFramesPerSecond = 0.0
+    @Published private(set) var analyzedFramesPerSecond = 0.0
+    @Published private(set) var telemetry = SystemTelemetry.empty
     @Published var samplingMode: CaptureSamplingMode = .economy
 
+    weak var frameConsumer: FrameConsumer?
+
     func requestCapture() {
-        state = .failed("ScreenCaptureKit n'est pas disponible dans le simulateur. Testez la capture sur un iPhone iOS 27.")
+        state = .failed("ScreenCaptureKit n'est pas disponible dans le simulateur. Importez une vidéo ou testez la capture sur un iPhone iOS 27.")
+        telemetry = SystemTelemetry.current(
+            capturedFramesPerSecond: 0,
+            analyzedFramesPerSecond: 0,
+            capturedSampleCount: 0,
+            analyzedSampleCount: 0,
+            droppedForSamplingCount: 0
+        )
     }
+
+    func pauseCapture() {}
+
+    func resumeCapture() {}
 
     func stopCapture() {
         state = .idle
