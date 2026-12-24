@@ -10,6 +10,7 @@ on:
 jobs:
   build-and-test:
     runs-on: xcode-27
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
@@ -26,10 +27,20 @@ jobs:
         run: brew install xcodegen
       - name: Generate project
         run: xcodegen generate
-      - name: Build and test
+      - name: Build and test simulator
         run: >-
           xcodebuild test
           -project VECTOR.xcodeproj
           -scheme VECTOR
           -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+          -test-timeouts-enabled YES
+          -default-test-execution-time-allowance 30
+          -maximum-test-execution-time-allowance 60
+          CODE_SIGNING_ALLOWED=NO
+      - name: Build device binary without signing
+        run: >-
+          xcodebuild build
+          -project VECTOR.xcodeproj
+          -scheme VECTOR
+          -destination 'generic/platform=iOS'
           CODE_SIGNING_ALLOWED=NO
