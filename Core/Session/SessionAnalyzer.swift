@@ -5,6 +5,8 @@ actor SessionAnalyzer {
     private(set) var samples: [AimSample] = []
     private(set) var analyses: [FrameAnalysis] = []
     private(set) var cameraYawDegrees: [Double] = []
+    private(set) var framesWithTarget = 0
+    private(set) var lastProvenance: DetectorProvenance = .unavailable
     private var interrupted = false
 
     init(pipeline: FrameProcessingPipeline = FrameProcessingPipeline()) {
@@ -20,13 +22,20 @@ actor SessionAnalyzer {
         pipeline.crosshairEngine.calibration = crosshair
         pipeline.cameraEstimator.calibration = calibration
         pipeline.enemyEngine.detector = detector
+        pipeline.reset()
         if let manualTarget {
             pipeline.enemyEngine.selectTarget(manualTarget)
         }
-        pipeline.reset()
         samples.removeAll()
         analyses.removeAll()
         cameraYawDegrees.removeAll()
+        framesWithTarget = 0
+        lastProvenance = detector.identifier == "color-blob" ? .synthetic : (
+            detector.identifier == "hybrid-coreml-cv" ? .hybrid :
+            detector.identifier == "vision-cv-targets-leds" ? .visionCV :
+            detector.identifier == "coreml-user-imported" ? .coreML :
+            manualTarget == nil ? .unavailable : .manual
+        )
         interrupted = false
     }
 
@@ -43,6 +52,10 @@ actor SessionAnalyzer {
         let analysis = await pipeline.process(frame)
         analyses.append(analysis)
         samples.append(pipeline.aimSample(from: analysis))
+        if !analysis.target.lost {
+            framesWithTarget += 1
+        }
+        lastProvenance = analysis.detectorProvenance
         if let yaw = analysis.camera.yawDegrees {
             cameraYawDegrees.append(yaw)
         }
@@ -51,5 +64,14 @@ actor SessionAnalyzer {
 
     func snapshot() -> (samples: [AimSample], analyses: [FrameAnalysis], yaw: [Double]) {
         (samples, analyses, cameraYawDegrees)
+    }
+
+    func diagnostics(timestampRegularity: Double = 1) -> ClipAimDiagnostics {
+        AimStateDiagnosticsBuilder.build(
+            analyses: analyses,
+            samples: samples,
+            provenance: lastProvenance,
+            timestampRegularity: timestampRegularity
+        )
     }
 }

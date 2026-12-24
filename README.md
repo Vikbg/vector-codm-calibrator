@@ -17,7 +17,7 @@ This branch keeps the Phase 1–5 modular lab and adds Phases 6–8:
 - **Phase 7:** Swift Charts for `e(t)` / `e'(t)`, Gaussian-process `J(S)` with uncertainty, A/B/A comparison, and session progression; interactive clip-frame calibration; copyable sensitivity checklist; local export and wipe
 - **Phase 8:** remote macOS signing workflow, `.ipa` export scripts, and TestFlight upload from Linux-triggered CI
 
-No trained CODM Core ML detector is bundled. `UnavailableCoreMLDetector` returns no targets. A user may import a personal `.mlpackage` or `.mlmodelc`; VECTOR does not claim that model's accuracy. Synthetic tests still use a color-blob detector. Real CODM footage still needs manual target selection plus Vision tracking until a documented dataset and model exist.
+No trained CODM Core ML detector is bundled. A user may import a personal `.mlpackage` or `.mlmodelc`; VECTOR does not claim that model's accuracy. When no model is loaded, VECTOR runs a deterministic on-device Vision CV pipeline (`Vision CV (Cibles & LEDs)`) that looks for training-range bullseyes and CODM red shoulder LEDs, classifies Hipfire / ADS / Lunette, and tracks the screen-center reticle. That CV path is not a neural network. If a Core ML model is loaded, detections are fused and labeled `Core ML + Vision CV (Cibles & LEDs)`. Manual review remains optional. Synthetic tests still use a color-blob detector.
 
 Core ML dispatch is automatic across CPU, GPU, and Neural Engine. VECTOR never claims manual pinning of a Neural Engine core.
 
@@ -29,7 +29,7 @@ GitHub Actions on Xcode 27.1:
 - Builds and runs XCTest on the iPhone 18 Pro simulator
 - Builds the device slice with `generic/platform=iOS` and `CODE_SIGNING_ALLOWED=NO`, so the ScreenCaptureKit device branch is compile-checked without signing credentials
 
-Simulator tests cover mathematical metrics, Gaussian-process acquisition, cost functions, profile persistence, JSON/CSV export, adaptive sampling, synthetic pixel-buffer trajectories, tracking loss, direction changes, irregular timestamps, generated-video import, chart unit gating, Core ML fallback, detector benchmark reporting, and clip-coordinate normalization.
+Simulator tests cover mathematical metrics, Gaussian-process acquisition, cost functions, profile persistence, JSON/CSV export, adaptive sampling, synthetic pixel-buffer trajectories, tracking loss, direction changes, irregular timestamps, generated-video import, chart unit gating, Core ML fallback, detector benchmark reporting, clip-coordinate normalization, synthetic bullseye and red-LED detection, sniper-scope classification, automatic frame-sequence analysis, and French CODM sensitivity mapping.
 
 Signed archives are **not** part of pull-request CI. Use `.github/workflows/ios-release.yml` after configuring secrets. Pull requests and `main` also run `.github/workflows/ios-unsigned-ipa.yml`, which uploads `VECTOR-unsigned.ipa` for free sideloading with SideStore, AltStore, or Sideloadly.
 
@@ -87,7 +87,7 @@ The bundle identifier defaults to `app.vector.codmcalibrator`. Change it before 
 
 The user starts capture and chooses content in the system picker. The target includes the `screen-capture` background mode, a screen-capture purpose string, a motion purpose string, and a photo-library purpose string for optional video import. Microphone capture stays off. Live frames are copied, analyzed, and released. Videos are not retained by default. There is no analytics SDK and no network upload.
 
-If live capture is unavailable, import a recorded training clip. The importer extracts a preview frame so the player can tap or drag a target box or crosshair offset, then decodes frames with AVFoundation and sends them through the same analysis pipeline.
+If live capture is unavailable, import a recorded training clip. VECTOR offers a 1-tap **Analyser automatiquement** workflow with live progress (frames, targets, aim-state breakdown, detector badge). The interactive frame picker remains an optional manual review tool. Frames are decoded with AVFoundation and sent through the same analysis pipeline.
 
 Player Profile can copy a CODM sensitivity checklist, export local JSON/CSV, and wipe local history, models, and state. Checklist values must still be entered manually in CODM.
 
@@ -95,7 +95,7 @@ Player Profile can copy a CODM sensitivity checklist, export local JSON/CSV, and
 
 - `Core/Capture` — ScreenCaptureKit engine, sampling, telemetry
 - `Core/VideoProcessing` — pixel frames, HUD mask, import, preview extraction, analysis pipeline
-- `Core/Vision` — crosshair, enemy tracking, optical flow, camera motion, Core ML loader, detector benchmark
+- `Core/Vision` — crosshair, bullseye and red-LED CV detectors, aim-state classifier, hybrid Core ML fusion, optical flow, camera motion, Core ML loader, detector benchmark
 - `Core/Motion` — gyroscope
 - `Core/Metrics` — `e(t)`, `e'(t)`, RMSE, lag, settling, reliability
 - `Core/Calibration` — profiles, OCR, angular conversion
@@ -108,8 +108,9 @@ Player Profile can copy a CODM sensitivity checklist, export local JSON/CSV, and
 
 ## Scientific limits
 
-- Automatic enemy detection for CODM is not claimed.
-- An imported Core ML model is user-supplied. VECTOR does not publish a fabricated accuracy figure for it.
+- Automatic CODM detection is classical computer vision plus an optional user-imported Core ML model. VECTOR never claims a Core ML network ran when only Vision CV ran.
+- An imported Core ML model is user-supplied. VECTOR does not publish a fabricated accuracy figure for it or for the CV detector.
+- Clip advice is an observation from the imported footage. A validated sensitivity change still requires repeated trials and A/B/A.
 - A recommendation is withheld until repeated trials and an A/B/A comparison beat observed noise.
 - Human performance is treated as noisy. VECTOR does not apply a single proportional correction and stop.
 - The app cannot change CODM settings. It can only propose a value to copy.

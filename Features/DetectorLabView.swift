@@ -13,7 +13,8 @@ struct DetectorLabView: View {
                 Text(session.detectorStatus)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Text("VECTOR ne fournit aucun poids CODM entraîné. Un modèle importé reste sous votre responsabilité. Le dispatch Core ML est automatique (`computeUnits = .all`) : CPU, GPU et Neural Engine, sans épinglage manuel d’un cœur Neural Engine.")
+                StatusBadge(text: session.detectorProvenance.uiLabel, tone: VECTORTheme.accent)
+                Text("VECTOR ne fournit aucun poids CODM entraîné. Sans modèle importé, le détecteur actif est Vision CV (Cibles & LEDs), pas un réseau Core ML. Un modèle importé reste sous votre responsabilité. Le dispatch Core ML est automatique (`computeUnits = .all`) : CPU, GPU et Neural Engine, sans épinglage manuel d’un cœur Neural Engine.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Button("Importer un .mlpackage ou .mlmodelc") {

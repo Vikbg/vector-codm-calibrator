@@ -11,11 +11,33 @@ struct PlayerProfileView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    VECTORCard {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Profil MJ par défaut (Viktor)")
+                                .font(.headline)
+                            Text("Préremplit le baseline MODE MJ : Accélération vitesse 246, résolution NON, gyroscope 0.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Button("Appliquer le profil MJ par défaut (Viktor)") {
+                                Task { await session.applyViktorPreset() }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+
                     if let profile = session.profiles.activeProfile {
                         VECTORCard {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(profile.name).font(.title3.weight(.semibold))
                                 Text("\(profile.playMode.title) · FOV \(Int(profile.fieldOfView))°")
+                                    .foregroundStyle(.secondary)
+                                Text("Mode rotation : \(profile.accelerationMode.title)")
+                                if profile.accelerationMode == .speedAcceleration {
+                                    Text("Valeur d’accélération : \(Int(profile.accelerationValue.rounded()))")
+                                }
+                                Text("Associer la sensibilité à la résolution : \(profile.associateSensitivityWithResolution ? "OUI" : "NON")")
+                                Text("Changement de sensibilité : \(profile.sensitivityChangeTiming.title)")
+                                    .font(.footnote)
                                     .foregroundStyle(.secondary)
                                 ForEach(profile.activeSensitivities.labeledValues, id: \.key) { item in
                                     HStack {

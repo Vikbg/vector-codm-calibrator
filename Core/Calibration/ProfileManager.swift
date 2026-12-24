@@ -22,16 +22,33 @@ final class ProfileManager: ObservableObject {
             profiles = state.profiles
             activeProfileID = state.activeProfileID ?? state.profiles.first?.id
             if profiles.isEmpty {
-                let profile = CODMProfile.makeDefault()
+                let profile = CODMProfile.viktorMultiplayerDefault()
                 profiles = [profile]
                 activeProfileID = profile.id
                 try await persist(into: state)
             }
         } catch {
-            let profile = CODMProfile.makeDefault()
+            let profile = CODMProfile.viktorMultiplayerDefault()
             profiles = [profile]
             activeProfileID = profile.id
         }
+    }
+
+    func applyViktorMultiplayerPreset() async {
+        var profile = activeProfile ?? CODMProfile.viktorMultiplayerDefault()
+        let preset = CODMProfile.viktorMultiplayerDefault(name: profile.name == "Profil principal" ? "Profil MJ par défaut (Viktor)" : profile.name)
+        profile.playMode = .multiplayer
+        profile.multiplayer = preset.multiplayer
+        profile.accelerationMode = preset.accelerationMode
+        profile.accelerationValue = preset.accelerationValue
+        profile.associateSensitivityWithResolution = preset.associateSensitivityWithResolution
+        profile.sensitivityChangeTiming = preset.sensitivityChangeTiming
+        profile.gyroscopeEnabled = false
+        profile.notes = preset.notes
+        if profile.name == "Profil principal" || profile.name.isEmpty {
+            profile.name = "Profil MJ par défaut (Viktor)"
+        }
+        await upsert(profile)
     }
 
     func upsert(_ profile: CODMProfile) async {

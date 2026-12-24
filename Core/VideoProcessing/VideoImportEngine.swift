@@ -54,15 +54,25 @@ actor VideoImportEngine {
     ) async throws -> VideoImportSummary {
         resetControlFlags()
 
-        let asset = AVURLAsset(url: url)
+        let asset = AVURLAsset(url: url, options: [
+            AVURLAssetPreferPreciseDurationAndTimingKey: true
+        ])
+        // Force the asset to parse before the reader starts. On the simulator the
+        // first H.264 reader session can otherwise stall for about a minute.
+        _ = try await asset.load(.duration)
+        _ = try await asset.load(.tracks)
         let tracks = try await asset.loadTracks(withMediaType: .video)
         guard let track = tracks.first else { throw VideoImportError.noVideoTrack }
+        _ = try await track.load(.naturalSize)
+        _ = try await track.load(.nominalFrameRate)
 
         let reader = try AVAssetReader(asset: asset)
         let outputSettings: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
         ]
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: outputSettings)
+        output.alwaysCopiesSampleData = true
         let provider = reader.outputProvider(for: output)
         do {
             try reader.start()
@@ -108,11 +118,13 @@ actor VideoImportEngine {
 
             guard sampler.shouldAnalyze(timestamp: timestamp) else { continue }
             // Copy inside the unsafe sample callback so a non-Sendable CVPixelBuffer is never returned across isolation.
-            let frame = sample.withUnsafeSampleBuffer { buffer -> PixelFrame? in
-                guard let imageBuffer = CMSampleBufferGetImageBuffer(buffer),
-                      let copied = PixelBufferCopy.copy(imageBuffer)
-                else { return nil }
-                return PixelFrame(buffer: copied, timestamp: timestamp, source: source)
+            let frame = autoreleasepool { () -> PixelFrame? in
+                sample.withUnsafeSampleBuffer { buffer -> PixelFrame? in
+                    guard let imageBuffer = CMSampleBufferGetImageBuffer(buffer),
+                          let copied = PixelBufferCopy.copy(imageBuffer)
+                    else { return nil }
+                    return PixelFrame(buffer: copied, timestamp: timestamp, source: source)
+                }
             }
             guard let frame else { continue }
 

@@ -88,6 +88,6 @@ final class ProfileAndReportTests: XCTestCase {
         ])
         XCTAssertEqual(hits.first(where: { $0.key == "camera" })?.value, 220)
         XCTAssertEqual(hits.first(where: { $0.key == "ads" })?.value, 140)
-        XCTAssertEqual(hits.first(where: { $0.key == "redDot" })?.value, 90)
+        XCTAssertEqual(hits.first(where: { $0.key == "redDotHolographic" })?.value, 90)
     }
 }

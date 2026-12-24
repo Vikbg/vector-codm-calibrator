@@ -46,6 +46,28 @@ enum PixelBufferFactory {
         }
     }
 
+    static func fillCircle(_ buffer: CVPixelBuffer, center: PixelPoint, radius: Double, color: BGRA) {
+        withWritableBGRA(buffer) { pixels, width, height, bytesPerRow in
+            let cx = center.x
+            let cy = center.y
+            let r2 = radius * radius
+            let minX = max(0, Int((cx - radius).rounded(.down)))
+            let maxX = min(width - 1, Int((cx + radius).rounded(.up)))
+            let minY = max(0, Int((cy - radius).rounded(.down)))
+            let maxY = min(height - 1, Int((cy + radius).rounded(.up)))
+            guard minX <= maxX, minY <= maxY else { return }
+            for y in minY...maxY {
+                for x in minX...maxX {
+                    let dx = Double(x) - cx
+                    let dy = Double(y) - cy
+                    if dx * dx + dy * dy <= r2 {
+                        write(color, to: pixels, x: x, y: y, bytesPerRow: bytesPerRow)
+                    }
+                }
+            }
+        }
+    }
+
     static func drawCrosshair(_ buffer: CVPixelBuffer, center: PixelPoint, arm: Int = 10, color: BGRA = .crosshairGreen) {
         withWritableBGRA(buffer) { pixels, width, height, bytesPerRow in
             let cx = Int(center.x.rounded())

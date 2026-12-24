@@ -35,7 +35,7 @@ final class SessionManager: ObservableObject, FrameConsumer {
     @Published private(set) var sessions: [SessionRecord] = []
     @Published private(set) var privacy = PrivacySettings.default
     @Published private(set) var importedModel: CoreMLModelDescriptor?
-    @Published private(set) var detectorStatus = "Aucun modèle Core ML utilisateur. Repli honnête : aucune détection automatique CODM."
+    @Published private(set) var detectorStatus = "Vision CV (Cibles & LEDs) actif. Aucun modèle Core ML utilisateur n’est chargé."
     @Published private(set) var benchmarkResults: [DetectorBenchmarkResult] = []
     @Published private(set) var isBenchmarking = false
     @Published var selectedExercise: ExerciseKind = .horizontalTracking
@@ -45,6 +45,12 @@ final class SessionManager: ObservableObject, FrameConsumer {
     @Published var useSyntheticColorDetector = false
     @Published var pendingClip: PendingClipCalibration?
     @Published var clipCalibrationMode: ClipCalibrationMode = .targetBox
+    @Published var showManualClipReview = false
+    @Published var autoAnalysisProgress = AutoAnalysisProgress.idle
+    @Published private(set) var latestDiagnostics: ClipAimDiagnostics?
+    @Published private(set) var latestAdvice: [ClipSensitivityAdvice] = []
+    @Published var selectedTab: VECTORTab = .dashboard
+    @Published var detectorProvenance: DetectorProvenance = .visionCV
 
     var capture: ScreenCaptureEngine
     let gyroscope: GyroscopeEngine
@@ -64,7 +70,8 @@ final class SessionManager: ObservableObject, FrameConsumer {
     private var archive = OptimizerArchive.empty
     private var liveCalibration: AngularCalibration?
     private var cancellables = Set<AnyCancellable>()
-    private var activeDetector: any TargetDetector = UnavailableCoreMLDetector()
+    private var activeDetector: any TargetDetector = HybridCODMDetector()
+    private var importedCoreMLDetector: (any TargetDetector)?
 
     init(
         capture: ScreenCaptureEngine = ScreenCaptureEngine(),
@@ -151,6 +158,9 @@ final class SessionManager: ObservableObject, FrameConsumer {
                 targetBox: manualTarget,
                 crosshairTap: nil
             )
+            showManualClipReview = false
+            autoAnalysisProgress = .idle
+            selectedTab = .session
         } catch {
             lastError = error.localizedDescription
         }
@@ -181,37 +191,75 @@ final class SessionManager: ObservableObject, FrameConsumer {
             manualTarget = box
         }
         pendingClip = nil
-        await importVideo(from: clip.url)
+        showManualClipReview = false
+        await importVideo(from: clip.url, automatic: false)
+    }
+
+    func analyzePendingClipAutomatically() async {
+        guard let clip = pendingClip else { return }
+        pendingClip = nil
+        showManualClipReview = false
+        manualTarget = nil
+        await importVideo(from: clip.url, automatic: true)
+    }
+
+    func openManualClipReview() {
+        showManualClipReview = pendingClip != nil
     }
 
     func cancelClipCalibration() {
         pendingClip = nil
+        showManualClipReview = false
+        autoAnalysisProgress = .idle
     }
 
     func importVideo(from url: URL) async {
+        await importVideo(from: url, automatic: true)
+    }
+
+    func importVideo(from url: URL, automatic: Bool) async {
         lastError = nil
         latestResult = nil
         latestReport = nil
         latestErrorSeries = nil
+        latestDiagnostics = nil
+        latestAdvice = []
         sessionSource = .importedVideo
         sessionStartedAt = Date()
         isAnalyzing = true
+        autoAnalysisProgress = AutoAnalysisProgress(
+            isRunning: true,
+            framesProcessed: 0,
+            targetsFound: 0,
+            hipfireFrames: 0,
+            adsFrames: 0,
+            sniperFrames: 0,
+            detectorLabel: detectorProvenance.uiLabel,
+            fractionComplete: 0
+        )
         capture.stopCapture()
+        if automatic {
+            manualTarget = nil
+        }
         await configureAnalyzer()
 
         do {
             let summary = try await videoImport.importVideo(
                 at: url,
                 samplingMode: capture.samplingMode.analysisMode
-            ) { [analyzer] frame in
-                _ = await analyzer.process(frame)
+            ) { frame in
+                if let analysis = await self.analyzer.process(frame) {
+                    await self.publishAutoProgress(analysis: analysis)
+                }
             }
             importSummary = summary
             await refreshLiveSeries()
             await finalizeSession()
+            selectedTab = .optimizer
         } catch {
             lastError = error.localizedDescription
             isAnalyzing = false
+            autoAnalysisProgress.isRunning = false
         }
     }
 
@@ -232,6 +280,33 @@ final class SessionManager: ObservableObject, FrameConsumer {
             return latestResult
         } catch {
             lastError = error.localizedDescription
+            return nil
+        }
+    }
+
+    func processAutomaticSyntheticSequence(_ frames: [PixelFrame]) async -> ClipAimDiagnostics? {
+        sessionSource = .synthetic
+        sessionStartedAt = Date()
+        useSyntheticColorDetector = false
+        manualTarget = nil
+        isAnalyzing = true
+        await configureAnalyzer()
+        do {
+            _ = try await videoImport.processSyntheticFrames(
+                frames,
+                samplingMode: .highPrecision
+            ) { frame in
+                if let analysis = await self.analyzer.process(frame) {
+                    await self.publishAutoProgress(analysis: analysis)
+                }
+            }
+            await refreshLiveSeries()
+            await finalizeSession()
+            selectedTab = .optimizer
+            return latestDiagnostics
+        } catch {
+            lastError = error.localizedDescription
+            isAnalyzing = false
             return nil
         }
     }
@@ -315,18 +390,11 @@ final class SessionManager: ObservableObject, FrameConsumer {
         guard let profile = profiles.activeProfile else {
             return "Aucun profil actif."
         }
-        var lines = [
-            "VECTOR — checklist de sensibilités CODM",
-            "Profil : \(profile.name)",
-            "Mode : \(profile.playMode.title)",
-            "FOV : \(Int(profile.fieldOfView))",
-            "Les modifications dans CODM restent manuelles. VECTOR ne change aucun réglage du jeu.",
-            ""
-        ]
-        for item in profile.activeSensitivities.labeledValues {
-            lines.append("\(item.label) : \(Int(item.value.rounded()))")
-        }
-        return lines.joined(separator: "\n")
+        return CODMSensitivityChecklist.text(for: profile)
+    }
+
+    func applyViktorPreset() async {
+        await profiles.applyViktorMultiplayerPreset()
     }
 
     var optimizerArchive: OptimizerArchive { archive }
@@ -358,8 +426,13 @@ final class SessionManager: ObservableObject, FrameConsumer {
         let detector: any TargetDetector
         if useSyntheticColorDetector {
             detector = ColorBlobDetector()
+            detectorProvenance = .synthetic
+        } else if manualTarget != nil {
+            detector = UnavailableCoreMLDetector()
+            detectorProvenance = .manual
         } else {
             detector = activeDetector
+            detectorProvenance = (activeDetector as? HybridCODMDetector)?.provenance ?? .visionCV
         }
         await analyzer.configure(
             crosshair: crosshairCalibration,
@@ -371,14 +444,20 @@ final class SessionManager: ObservableObject, FrameConsumer {
 
     private func refreshDetectorStatus() async {
         importedModel = await modelStore.descriptor()
-        activeDetector = await modelStore.makeDetector()
-        if importedModel != nil, activeDetector.identifier == "coreml-user-imported" {
-            detectorStatus = "Modèle utilisateur chargé (\(importedModel?.fileName ?? "modèle")). Dispatch Core ML automatique CPU/GPU/Neural Engine. Aucune exactitude CODM n’est revendiquée."
+        let loaded = await modelStore.makeDetector()
+        importedCoreMLDetector = loaded.identifier == "coreml-user-imported" ? loaded : nil
+        activeDetector = HybridCODMDetector(coreML: importedCoreMLDetector)
+        detectorProvenance = (activeDetector as? HybridCODMDetector)?.provenance ?? .visionCV
+        if importedModel != nil, importedCoreMLDetector != nil {
+            detectorStatus = "Core ML + Vision CV (Cibles & LEDs). Modèle utilisateur \(importedModel?.fileName ?? "modèle") chargé. Dispatch Core ML automatique CPU/GPU/Neural Engine. Aucune exactitude CODM n’est revendiquée."
         } else if importedModel != nil {
-            detectorStatus = "Le fichier importé n’a pas pu être chargé. Repli : UnavailableCoreMLDetector."
+            detectorStatus = "Le fichier importé n’a pas pu être chargé. Repli honnête : Vision CV (Cibles & LEDs), sans prétendre qu’un réseau Core ML a tourné."
             importedModel = nil
+            importedCoreMLDetector = nil
+            activeDetector = HybridCODMDetector()
+            detectorProvenance = .visionCV
         } else {
-            detectorStatus = "Aucun modèle Core ML utilisateur. Repli honnête : aucune détection automatique CODM."
+            detectorStatus = "Vision CV (Cibles & LEDs) actif. Aucun modèle Core ML utilisateur n’est chargé, donc aucun réseau neuronal n’est exécuté."
         }
     }
 
@@ -422,6 +501,23 @@ final class SessionManager: ObservableObject, FrameConsumer {
         )
         latestResult = result
         latestErrorSeries = engine.errorSeries(from: snapshot.samples)
+        let diagnostics = await analyzer.diagnostics()
+        latestDiagnostics = diagnostics
+        detectorProvenance = diagnostics.detectorProvenance
+        latestAdvice = ClipDiagnosticAdvisor.advise(
+            diagnostics: diagnostics,
+            profile: profiles.activeProfile ?? CODMProfile.viktorMultiplayerDefault()
+        )
+        autoAnalysisProgress = AutoAnalysisProgress(
+            isRunning: false,
+            framesProcessed: diagnostics.framesProcessed,
+            targetsFound: diagnostics.framesWithTarget,
+            hipfireFrames: diagnostics.hipfireFrames,
+            adsFrames: diagnostics.adsFrames,
+            sniperFrames: diagnostics.sniperFrames,
+            detectorLabel: diagnostics.detectorLabel,
+            fractionComplete: 1
+        )
 
         let started = sessionStartedAt ?? Date()
         let ended = Date()
@@ -435,7 +531,7 @@ final class SessionManager: ObservableObject, FrameConsumer {
             sensitivitySnapshot: profile.activeSensitivities,
             metrics: result.metrics,
             source: sessionSource,
-            notes: result.notes.joined(separator: " "),
+            notes: (result.notes + (latestDiagnostics?.notes ?? []) + latestAdvice.map(\.title)).joined(separator: " "),
             errorSeries: latestErrorSeries
         )
 
@@ -445,11 +541,12 @@ final class SessionManager: ObservableObject, FrameConsumer {
             mode: profile.playMode
         )
 
+        let dominantState = dominantAimState(from: latestDiagnostics)
         let trial = OptimizationTrial(
             id: UUID(),
             date: ended,
-            parameterKey: "camera",
-            sensitivity: profile.activeSensitivities.camera,
+            parameterKey: dominantState.sensitivityParameterKey,
+            sensitivity: profile.activeSensitivities.value(for: dominantState.sensitivityParameterKey) ?? profile.activeSensitivities.direction,
             cost: result.normalizedCost,
             noise: max(0.02, 1 - result.metrics.reliability.score),
             phase: archive.trials.isEmpty ? .baselineA : .candidateB,
@@ -458,10 +555,13 @@ final class SessionManager: ObservableObject, FrameConsumer {
         archive.trials.append(trial)
         optimizer.record(trial: trial)
 
+        let parameterKey = dominantState.sensitivityParameterKey
+        let parameterLabel = dominantState.sensitivityParameterLabel
+        let currentValue = profile.activeSensitivities.value(for: parameterKey) ?? profile.activeSensitivities.camera
         let recommendation = optimizer.recommend(
-            parameterKey: "camera",
-            parameterLabel: "Sensibilité caméra",
-            currentValue: profile.activeSensitivities.camera,
+            parameterKey: parameterKey,
+            parameterLabel: parameterLabel,
+            currentValue: currentValue,
             latestResults: [result],
             trials: archive.trials
         )
@@ -491,5 +591,62 @@ final class SessionManager: ObservableObject, FrameConsumer {
 
         isAnalyzing = false
         sessionStartedAt = nil
+        autoAnalysisProgress.isRunning = false
     }
+
+    private func dominantAimState(from diagnostics: ClipAimDiagnostics?) -> AimState {
+        guard let diagnostics else { return .hipfire }
+        let ranked: [(AimState, Int)] = [
+            (.hipfire, diagnostics.hipfireFrames),
+            (.ads, diagnostics.adsFrames),
+            (.sniperScope, diagnostics.sniperFrames)
+        ]
+        return ranked.max(by: { $0.1 < $1.1 })?.0 ?? .hipfire
+    }
+
+    private func publishAutoProgress(analysis: FrameAnalysis) async {
+        autoAnalysisProgress.framesProcessed += 1
+        if !analysis.target.lost {
+            autoAnalysisProgress.targetsFound += 1
+        }
+        switch analysis.aimState.state {
+        case .hipfire: autoAnalysisProgress.hipfireFrames += 1
+        case .ads: autoAnalysisProgress.adsFrames += 1
+        case .sniperScope: autoAnalysisProgress.sniperFrames += 1
+        case .unknown: break
+        }
+        autoAnalysisProgress.detectorLabel = analysis.detectorProvenance.uiLabel
+        autoAnalysisProgress.fractionComplete = min(0.95, Double(autoAnalysisProgress.framesProcessed) / 180)
+        latestAnalysis = analysis
+    }
+}
+
+enum VECTORTab: String, Hashable, Sendable {
+    case dashboard
+    case session
+    case calibration
+    case optimizer
+    case profile
+}
+
+struct AutoAnalysisProgress: Equatable, Sendable {
+    var isRunning: Bool
+    var framesProcessed: Int
+    var targetsFound: Int
+    var hipfireFrames: Int
+    var adsFrames: Int
+    var sniperFrames: Int
+    var detectorLabel: String
+    var fractionComplete: Double
+
+    static let idle = AutoAnalysisProgress(
+        isRunning: false,
+        framesProcessed: 0,
+        targetsFound: 0,
+        hipfireFrames: 0,
+        adsFrames: 0,
+        sniperFrames: 0,
+        detectorLabel: DetectorProvenance.visionCV.uiLabel,
+        fractionComplete: 0
+    )
 }

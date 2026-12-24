@@ -1,17 +1,13 @@
-import AVFoundation
-import CoreVideo
 import XCTest
 @testable import VECTOR
 
 final class ClipPreviewAndPrivacyTests: XCTestCase {
     func testPreviewExtractorReadsGeneratedClip() async throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("vector-preview-\(UUID().uuidString).mp4")
-        try await writeSyntheticMovie(to: url, frames: SyntheticSequenceFactory.horizontalTracking(count: 6, lagFrames: 0))
-        defer { try? FileManager.default.removeItem(at: url) }
+        let url = try SyntheticClipFixture.url()
 
         let preview = try await ClipPreviewExtractor.previewFrame(from: url, at: 0)
-        XCTAssertGreaterThan(preview.pixelFrame.width, 0)
-        XCTAssertGreaterThan(preview.pixelFrame.height, 0)
+        XCTAssertEqual(preview.pixelFrame.width, SyntheticClipFixture.width)
+        XCTAssertEqual(preview.pixelFrame.height, SyntheticClipFixture.height)
         XCTAssertEqual(preview.image.width, preview.pixelFrame.width)
         XCTAssertEqual(preview.image.height, preview.pixelFrame.height)
     }
@@ -68,32 +64,5 @@ final class ClipPreviewAndPrivacyTests: XCTestCase {
         let points = ChartSeriesBuilder.sessionProgress([record])
         XCTAssertEqual(points.first?.unit, .pixels)
         XCTAssertFalse(ChartSeriesBuilder.mixedUnits(in: points))
-    }
-
-    private func writeSyntheticMovie(to url: URL, frames: [PixelFrame]) async throws {
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        let settings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: frames[0].width,
-            AVVideoHeightKey: frames[0].height
-        ]
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
-        let receiver = writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: nil)
-        try writer.start()
-        writer.startSession(atSourceTime: .zero)
-
-        for frame in frames {
-            guard let copied = PixelBufferCopy.copy(frame.buffer) else {
-                throw NSError(domain: "VECTORTests", code: 7, userInfo: [NSLocalizedDescriptionKey: "Unable to copy a synthetic frame for writing."])
-            }
-            let time = CMTime(seconds: frame.timestamp, preferredTimescale: 600)
-            try await receiver.append(CVReadOnlyPixelBuffer(unsafeBuffer: copied), with: time)
-        }
-
-        receiver.finish()
-        await writer.finishWriting()
-        if writer.status != .completed {
-            throw NSError(domain: "VECTORTests", code: 1, userInfo: [NSLocalizedDescriptionKey: writer.error?.localizedDescription ?? "writer failed"])
-        }
     }
 }

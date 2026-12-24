@@ -1,5 +1,3 @@
-import AVFoundation
-import CoreVideo
 import XCTest
 @testable import VECTOR
 
@@ -71,45 +69,19 @@ final class AdaptiveSamplerAndImportTests: XCTestCase {
     }
 
     func testVideoImportReadsGeneratedClip() async throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("vector-synth-\(UUID().uuidString).mp4")
-        try await writeSyntheticMovie(to: url, frames: SyntheticSequenceFactory.horizontalTracking(count: 8, lagFrames: 0))
-        defer { try? FileManager.default.removeItem(at: url) }
+        let url = try SyntheticClipFixture.url()
 
         let engine = VideoImportEngine()
-        let counter = FrameCounter()
-        let summary = try await engine.importVideo(at: url, samplingMode: .highPrecision) { _ in
-            await counter.increment()
+        let collector = ImportedFrameCollector()
+        let summary = try await engine.importVideo(at: url, samplingMode: .highPrecision) { frame in
+            await collector.append(frame)
         }
-        let count = await counter.value
+        let imported = await collector.frames
         XCTAssertGreaterThan(summary.capturedSampleCount, 0)
-        XCTAssertEqual(summary.analyzedSampleCount, count)
-    }
-
-    private func writeSyntheticMovie(to url: URL, frames: [PixelFrame]) async throws {
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        let settings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: frames[0].width,
-            AVVideoHeightKey: frames[0].height
-        ]
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
-        let receiver = writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: nil)
-        try writer.start()
-        writer.startSession(atSourceTime: .zero)
-
-        for frame in frames {
-            guard let copied = PixelBufferCopy.copy(frame.buffer) else {
-                throw NSError(domain: "VECTORTests", code: 7, userInfo: [NSLocalizedDescriptionKey: "Unable to copy a synthetic frame for writing."])
-            }
-            let time = CMTime(seconds: frame.timestamp, preferredTimescale: 600)
-            try await receiver.append(CVReadOnlyPixelBuffer(unsafeBuffer: copied), with: time)
-        }
-
-        receiver.finish()
-        await writer.finishWriting()
-        if writer.status != .completed {
-            throw NSError(domain: "VECTORTests", code: 1, userInfo: [NSLocalizedDescriptionKey: writer.error?.localizedDescription ?? "writer failed"])
-        }
+        XCTAssertEqual(summary.analyzedSampleCount, imported.count)
+        XCTAssertEqual(imported.first?.width, SyntheticClipFixture.width)
+        XCTAssertEqual(imported.first?.height, SyntheticClipFixture.height)
+        XCTAssertGreaterThan(summary.duration, 0)
     }
 }
 
@@ -126,6 +98,19 @@ private actor FrameCounter {
 
     func increment() {
         value += 1
+    }
+}
+
+private actor ImportedFrameCollector {
+    struct Snapshot: Sendable {
+        var width: Int
+        var height: Int
+    }
+
+    private(set) var frames: [Snapshot] = []
+
+    func append(_ frame: PixelFrame) {
+        frames.append(Snapshot(width: frame.width, height: frame.height))
     }
 }
 
