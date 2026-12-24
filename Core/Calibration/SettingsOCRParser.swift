@@ -12,19 +12,19 @@ struct OCRSensitivityHit: Equatable, Sendable {
 /// Parses a settings screenshot with Vision OCR. Unrecognized fields stay untouched.
 struct SettingsOCRParser: Sendable {
     private let aliases: [(key: String, label: String, tokens: [String])] = [
-        ("camera", "Caméra", ["camera", "caméra", "sensibilite camera", "sensibilité caméra"]),
-        ("firing", "Tir", ["firing", "fire", "tir", "sensibilite de tir"]),
-        ("ads", "ADS", ["ads", "visée", "visee"]),
-        ("redDot", "Point rouge", ["red dot", "point rouge", "reddot"]),
-        ("holographic", "Holographique", ["holo", "holographic", "holographique"]),
-        ("tactical", "Tactique", ["tactical", "tactique"]),
-        ("scope2x", "2x", ["2x", "2.0x"]),
-        ("scope3x", "3x", ["3x", "3.0x"]),
-        ("scope4x", "4x", ["4x", "4.0x"]),
-        ("scope6x", "6x", ["6x", "6.0x"]),
-        ("scope8x", "8x", ["8x", "8.0x"]),
-        ("sniper", "Sniper", ["sniper", "lunette"]),
-        ("gyroscopeCamera", "Gyro caméra", ["gyro camera", "gyroscope camera", "gyro caméra"])
+        ("camera", "Sensibilité de la caméra", ["sensibilite de la camera", "camera", "caméra", "sensibilite camera", "sensibilité caméra"]),
+        ("firing", "Sensibilité du tir", ["sensibilite du tir", "firing", "fire", "tir", "sensibilite de tir"]),
+        ("direction", "Sensibilité de direction", ["sensibilite de direction", "direction"]),
+        ("ads", "Sensibilité visée", ["sensibilite visee", "ads", "visée", "visee"]),
+        ("redDotHolographic", "Sensibilité point rouge/holographique", ["point rouge/holographique", "red dot", "point rouge", "reddot", "holo", "holographic", "holographique"]),
+        ("tactical", "Sensibilité lunette tactique", ["lunette tactique", "tactical", "tactique"]),
+        ("scope3x", "Lunette tactique X3", ["lunette tactique x3", "x3", "3x", "3.0x"]),
+        ("scope4x", "Lunette tactique X4", ["lunette tactique x4", "x4", "4x", "4.0x"]),
+        ("scope6x", "Lunette tactique X6", ["lunette tactique x6", "x6", "6x", "6.0x"]),
+        ("scope8x", "Lunette tactique X8", ["lunette tactique x8", "x8", "8x", "8.0x"]),
+        ("sniper", "Sensibilité lunette de tireur d’élite", ["tireur d'elite", "tireur d’elite", "sniper", "lunette de tireur"]),
+        ("verticalRotation", "Sensibilité de rotation verticale", ["rotation verticale", "vertical"]),
+        ("gyroscope", "Sensibilité du gyroscope", ["sensibilite du gyroscope", "gyro camera", "gyroscope camera", "gyro caméra", "gyroscope"])
     ]
 
     func parse(pixelBuffer: CVPixelBuffer) async throws -> [OCRSensitivityHit] {

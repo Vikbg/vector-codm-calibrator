@@ -11,6 +11,11 @@ struct DashboardView: View {
                     header
                     profileCard
                     lastSessionCard
+                    AimDiagnosticsCard(
+                        diagnostics: session.latestDiagnostics,
+                        advice: session.latestAdvice,
+                        progress: session.autoAnalysisProgress
+                    )
                     SessionProgressChart(sessions: session.sessions)
                     historyCard
                     DisclaimerBanner()
@@ -46,7 +51,7 @@ struct DashboardView: View {
                     .font(.title3.weight(.semibold))
                 HStack {
                     metric("Caméra", value: session.profiles.activeProfile?.activeSensitivities.camera ?? 0)
-                    metric("ADS", value: session.profiles.activeProfile?.activeSensitivities.ads ?? 0)
+                    metric("Visée", value: session.profiles.activeProfile?.activeSensitivities.ads ?? 0)
                     metric("FOV", value: session.profiles.activeProfile?.fieldOfView ?? 0)
                 }
             }

@@ -17,6 +17,11 @@ struct LiveSessionView: View {
                         series: session.latestErrorSeries,
                         calibration: session.angularCalibration
                     )
+                    AimDiagnosticsCard(
+                        diagnostics: session.latestDiagnostics,
+                        advice: session.latestAdvice,
+                        progress: session.autoAnalysisProgress
+                    )
                     importCard
                     privacyCard
                 }
@@ -38,7 +43,7 @@ struct LiveSessionView: View {
             get: { session.pendingClip != nil },
             set: { if !$0 { session.cancelClipCalibration() } }
         )) {
-            ClipCalibrationView(session: session)
+            AutoClipAnalysisView(session: session)
         }
     }
 
@@ -127,16 +132,17 @@ struct LiveSessionView: View {
     private var importCard: some View {
         VECTORCard {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Repli : import vidéo")
+                Text("Import vidéo · analyse automatique")
                     .font(.headline)
-                Text("Si la capture directe échoue, importez un enregistrement d’entraînement. Les images passent par le même pipeline d’analyse.")
+                Text("Importez un enregistrement d’entraînement ou de partie. VECTOR détecte ensuite les cibles, les LEDs et l’état de visée sans tap obligatoire.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                StatusBadge(text: session.detectorProvenance.uiLabel, tone: VECTORTheme.accent)
                 PhotosPicker(selection: $pickerItem, matching: .videos) {
                     Label("Importer depuis Photos", systemImage: "film")
                 }
                 Button("Importer un fichier") { importerPresented = true }
-                Text("Après l’import, un aperçu permet de sélectionner la cible ou d’ajuster le réticule avant l’analyse.")
+                Text("Après l’import, « Analyser automatiquement » lance le pipeline. La revue manuelle reste disponible en option.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if let summary = session.importSummary {

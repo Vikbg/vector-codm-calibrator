@@ -8,6 +8,26 @@ struct TargetDetection: Equatable, Sendable {
     var confidence: Double
     var trackingID: UUID
     var timestamp: TimeInterval
+    var kind: DetectedTargetKind
+    var provenance: DetectorProvenance
+
+    init(
+        boundingBox: PixelRect,
+        center: PixelPoint,
+        confidence: Double,
+        trackingID: UUID,
+        timestamp: TimeInterval,
+        kind: DetectedTargetKind = .unknown,
+        provenance: DetectorProvenance = .unavailable
+    ) {
+        self.boundingBox = boundingBox
+        self.center = center
+        self.confidence = confidence
+        self.trackingID = trackingID
+        self.timestamp = timestamp
+        self.kind = kind
+        self.provenance = provenance
+    }
 }
 
 struct TargetTrackSample: Equatable, Sendable {
@@ -70,7 +90,9 @@ struct ColorBlobDetector: TargetDetector {
                 center: box.center,
                 confidence: 0.9,
                 trackingID: trackingID,
-                timestamp: frame.timestamp
+                timestamp: frame.timestamp,
+                kind: .colorBlob,
+                provenance: .synthetic
             )
         ]
     }
@@ -123,7 +145,8 @@ final class EnemyDetectionEngine: @unchecked Sendable {
     private let lossThreshold: Int
     private let sequenceHandler = VNSequenceRequestHandler()
     var manualSelection: PixelRect?
-    var detector: any TargetDetector = UnavailableCoreMLDetector()
+    var detector: any TargetDetector = HybridCODMDetector()
+    var preferredReticle: PixelPoint?
 
     init(lossThreshold: Int = 3) {
         self.lossThreshold = lossThreshold
@@ -147,9 +170,10 @@ final class EnemyDetectionEngine: @unchecked Sendable {
 
     func process(_ frame: PixelFrame) async -> TargetTrackSample {
         if detector.usesAutomaticDetection || detector.isGameSpecificModel || detector.identifier == "color-blob" {
-            if let blob = await detector.detect(in: frame).first {
+            let detections = await detector.detect(in: frame)
+            if let chosen = selectDetection(from: detections, frame: frame) {
                 consecutiveLosses = 0
-                return updateKinematics(detection: blob, lost: false)
+                return updateKinematics(detection: chosen, lost: false)
             }
             consecutiveLosses += 1
             return lostSample(at: frame.timestamp, fallback: lastSample?.detection)
@@ -166,7 +190,9 @@ final class EnemyDetectionEngine: @unchecked Sendable {
                 center: selection.center,
                 confidence: 1,
                 trackingID: trackingID,
-                timestamp: frame.timestamp
+                timestamp: frame.timestamp,
+                kind: .manual,
+                provenance: .manual
             )
             return updateKinematics(detection: detection, lost: false)
         }
@@ -204,7 +230,9 @@ final class EnemyDetectionEngine: @unchecked Sendable {
                 center: box.center,
                 confidence: Double(result.confidence),
                 trackingID: trackingID,
-                timestamp: frame.timestamp
+                timestamp: frame.timestamp,
+                kind: .manual,
+                provenance: .manual
             )
             return updateKinematics(detection: detection, lost: false)
         } catch {
@@ -212,6 +240,20 @@ final class EnemyDetectionEngine: @unchecked Sendable {
             return lostSample(at: frame.timestamp, fallback: lastSample?.detection)
         }
         #endif
+    }
+
+    private func selectDetection(from detections: [TargetDetection], frame: PixelFrame) -> TargetDetection? {
+        guard !detections.isEmpty else { return nil }
+        let reticle = preferredReticle ?? lastSample?.detection.center ?? PixelPoint(
+            x: Double(frame.width) / 2,
+            y: Double(frame.height) / 2
+        )
+        if let hybrid = detector as? HybridCODMDetector {
+            return hybrid.nearest(to: reticle, in: detections)
+        }
+        return detections.min { lhs, rhs in
+            lhs.center.distance(to: reticle) < rhs.center.distance(to: reticle)
+        }
     }
 
     private func updateKinematics(detection: TargetDetection, lost: Bool) -> TargetTrackSample {

@@ -13,7 +13,8 @@ struct OptimizerView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Valeurs actuelles")
                                 .font(.headline)
-                            Text("Caméra \(Int(session.profiles.activeProfile?.activeSensitivities.camera ?? 0))")
+                            Text("Sensibilité de la caméra \(Int(session.profiles.activeProfile?.activeSensitivities.camera ?? 0))")
+                            Text("Sensibilité de direction \(Int(session.profiles.activeProfile?.activeSensitivities.direction ?? 0))")
                                 .font(.title2.monospacedDigit())
                             Text("L’optimiseur n’utilise pas de modèle de langage. Il ajuste un processus gaussien sur des essais bruités.")
                                 .font(.footnote)
@@ -23,6 +24,12 @@ struct OptimizerView: View {
 
                     gpCard
                     abaCard
+
+                    AimDiagnosticsCard(
+                        diagnostics: session.latestDiagnostics,
+                        advice: session.latestAdvice,
+                        progress: session.autoAnalysisProgress
+                    )
 
                     if let recommendation = session.latestReport?.recommendation {
                         VECTORCard {
@@ -45,7 +52,7 @@ struct OptimizerView: View {
                         }
                     } else {
                         VECTORCard {
-                            Text("Aucune recommandation n’est émise tant que le protocole A/B/A n’a pas assez d’essais fiables.")
+                            Text("Les observations du clip apparaissent ci-dessus. Une proposition chiffrée du processus gaussien reste retenue tant que le protocole A/B/A n’a pas assez d’essais fiables.")
                                 .foregroundStyle(.secondary)
                         }
                     }

@@ -159,7 +159,9 @@ final class CoreMLEnemyDetector: TargetDetector, @unchecked Sendable {
             center: box.center,
             confidence: confidence,
             trackingID: trackingID,
-            timestamp: frame.timestamp
+            timestamp: frame.timestamp,
+            kind: .enemyBody,
+            provenance: .coreML
         )
     }
 }

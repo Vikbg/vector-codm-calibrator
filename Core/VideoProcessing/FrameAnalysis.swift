@@ -8,6 +8,9 @@ struct FrameAnalysis: Equatable, Sendable {
     var camera: CameraMotionEstimate
     var pixelError: PixelVector
     var angularError: PixelVector?
+    var aimState: AimStateObservation
+    var detections: [TargetDetection]
+    var detectorProvenance: DetectorProvenance
 }
 
 final class FrameProcessingPipeline: @unchecked Sendable {
@@ -38,6 +41,7 @@ final class FrameProcessingPipeline: @unchecked Sendable {
 
     func process(_ frame: PixelFrame) async -> FrameAnalysis {
         let crosshair = crosshairEngine.detect(in: frame)
+        enemyEngine.preferredReticle = crosshair.position
         opticalFlowEngine.mask = HUDMask(
             imageWidth: Double(frame.width),
             imageHeight: Double(frame.height)
@@ -52,6 +56,23 @@ final class FrameProcessingPipeline: @unchecked Sendable {
         } else {
             angularError = nil
         }
+
+        let hybrid = enemyEngine.detector as? HybridCODMDetector
+        let aimState = hybrid?.lastAimState ?? AimStateClassifier().classify(in: frame)
+        let detections = hybrid?.lastDetections ?? (target.lost ? [] : [target.detection])
+        let provenance: DetectorProvenance
+        if enemyEngine.manualSelection != nil, !enemyEngine.detector.usesAutomaticDetection {
+            provenance = .manual
+        } else if let hybrid {
+            provenance = hybrid.provenance
+        } else if enemyEngine.detector.identifier == "color-blob" {
+            provenance = .synthetic
+        } else if enemyEngine.detector.identifier == "coreml-user-imported" {
+            provenance = .coreML
+        } else {
+            provenance = target.detection.provenance
+        }
+
         return FrameAnalysis(
             timestamp: frame.timestamp,
             crosshair: crosshair,
@@ -59,7 +80,10 @@ final class FrameProcessingPipeline: @unchecked Sendable {
             flow: flow,
             camera: camera,
             pixelError: pixelError,
-            angularError: angularError
+            angularError: angularError,
+            aimState: aimState,
+            detections: detections,
+            detectorProvenance: provenance
         )
     }
 
