@@ -115,7 +115,6 @@ final class ScreenCaptureEngine: NSObject, ObservableObject {
         if samplingMode == .economy {
             configuration.width = 1280
             configuration.height = 720
-            configuration.scalesToFit = true
         }
 
         let nextStream = SCStream(filter: filter, configuration: configuration, delegate: self)
