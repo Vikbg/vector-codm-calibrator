@@ -21,13 +21,20 @@ struct TargetTrackSample: Equatable, Sendable {
 protocol TargetDetector: Sendable {
     var identifier: String { get }
     var isGameSpecificModel: Bool { get }
+    /// When true, `EnemyDetectionEngine` uses this detector's boxes instead of Vision tracking.
+    var usesAutomaticDetection: Bool { get }
     func detect(in frame: PixelFrame) async -> [TargetDetection]
+}
+
+extension TargetDetector {
+    var usesAutomaticDetection: Bool { isGameSpecificModel }
 }
 
 /// Placeholder detector. No trained CODM Core ML weights are bundled.
 struct UnavailableCoreMLDetector: TargetDetector {
     let identifier = "coreml-codm-untrained"
     let isGameSpecificModel = false
+    let usesAutomaticDetection = false
 
     func detect(in frame: PixelFrame) async -> [TargetDetection] {
         []
@@ -38,6 +45,7 @@ struct UnavailableCoreMLDetector: TargetDetector {
 struct ColorBlobDetector: TargetDetector {
     let identifier = "color-blob"
     let isGameSpecificModel = false
+    let usesAutomaticDetection = true
     var target: PixelBufferFactory.BGRA
     var tolerance: Int
     var trackingID: UUID
@@ -138,7 +146,7 @@ final class EnemyDetectionEngine: @unchecked Sendable {
     }
 
     func process(_ frame: PixelFrame) async -> TargetTrackSample {
-        if detector.isGameSpecificModel || detector.identifier == "color-blob" {
+        if detector.usesAutomaticDetection || detector.isGameSpecificModel || detector.identifier == "color-blob" {
             if let blob = await detector.detect(in: frame).first {
                 consecutiveLosses = 0
                 return updateKinematics(detection: blob, lost: false)

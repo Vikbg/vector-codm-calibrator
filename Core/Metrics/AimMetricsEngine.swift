@@ -9,7 +9,7 @@ struct AimSample: Equatable, Sendable, Codable {
     var onTarget: Bool
 }
 
-struct AimErrorSeries: Equatable, Sendable {
+struct AimErrorSeries: Equatable, Sendable, Codable {
     var timestamps: [TimeInterval]
     var errorX: [Double]
     var errorY: [Double]

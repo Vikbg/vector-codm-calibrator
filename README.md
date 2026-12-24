@@ -8,17 +8,18 @@ The product goal is scientific measurement, not a claim that one sensitivity is 
 
 ## What this branch implements
 
-This branch steps the Phase 1 capture prototype up into a modular on-device lab:
+This branch keeps the Phase 1–5 modular lab and adds Phases 6–8:
 
-- Hardened capture session states: start, pause, resume, stop, interruption, and explicit simulator unavailability
-- Adaptive analysis sampling at 15 FPS (economy) or 30 FPS (high precision), with original timestamps preserved
-- System telemetry: thermal state, memory footprint, captured FPS versus analyzed FPS
-- Video-import fallback through AVFoundation, feeding the same frame pipeline as live capture
-- Computer-vision modules: crosshair localization with manual offset, pluggable target detection, Vision object tracking, optical flow, camera-motion estimation, and CoreMotion gyroscope access
-- CODM profiles, local persistence, profile comparison, OCR parsing of settings screenshots, mathematical aim metrics, exercise analyzers, Gaussian-process / Bayesian optimization, A/B/A trial tracking, and JSON/CSV reports
-- SwiftUI sections: Dashboard, Live Session, Calibration, Optimizer, Player Profile
+- Hardened capture session states, adaptive 15/30 FPS analysis sampling, thermal/memory telemetry, and AVFoundation video import
+- Crosshair localization, pluggable detection, Vision tracking, optical flow, camera-motion estimation, and gyroscope access
+- CODM profiles, aim metrics, exercises, Gaussian-process optimization, A/B/A trials, and JSON/CSV reports
+- **Phase 6:** user-imported Core ML loader (`MLModelConfiguration.computeUnits = .all`) with `UnavailableCoreMLDetector` as the honest fallback, plus an on-device detector benchmark for latency, memory, and thermal state
+- **Phase 7:** Swift Charts for `e(t)` / `e'(t)`, Gaussian-process `J(S)` with uncertainty, A/B/A comparison, and session progression; interactive clip-frame calibration; copyable sensitivity checklist; local export and wipe
+- **Phase 8:** remote macOS signing workflow, `.ipa` export scripts, and TestFlight upload from Linux-triggered CI
 
-No trained CODM Core ML detector is bundled. `UnavailableCoreMLDetector` returns no targets. Synthetic tests use a color-blob detector. Real CODM footage still needs manual target selection plus Vision tracking until a documented dataset and model exist.
+No trained CODM Core ML detector is bundled. `UnavailableCoreMLDetector` returns no targets. A user may import a personal `.mlpackage` or `.mlmodelc`; VECTOR does not claim that model's accuracy. Synthetic tests still use a color-blob detector. Real CODM footage still needs manual target selection plus Vision tracking until a documented dataset and model exist.
+
+Core ML dispatch is automatic across CPU, GPU, and Neural Engine. VECTOR never claims manual pinning of a Neural Engine core.
 
 ## What CI verifies
 
@@ -28,7 +29,9 @@ GitHub Actions on Xcode 27.1:
 - Builds and runs XCTest on the iPhone 18 Pro simulator
 - Builds the device slice with `generic/platform=iOS` and `CODE_SIGNING_ALLOWED=NO`, so the ScreenCaptureKit device branch is compile-checked without signing credentials
 
-Simulator tests cover mathematical metrics, Gaussian-process acquisition, cost functions, profile persistence, JSON/CSV export, adaptive sampling, synthetic pixel-buffer trajectories, tracking loss, direction changes, irregular timestamps, and generated-video import.
+Simulator tests cover mathematical metrics, Gaussian-process acquisition, cost functions, profile persistence, JSON/CSV export, adaptive sampling, synthetic pixel-buffer trajectories, tracking loss, direction changes, irregular timestamps, generated-video import, chart unit gating, Core ML fallback, detector benchmark reporting, and clip-coordinate normalization.
+
+Signed archives are **not** part of pull-request CI. Use `.github/workflows/ios-release.yml` after configuring secrets.
 
 ## What still requires a real iPhone and real CODM footage
 
@@ -40,7 +43,8 @@ The following are implemented in source but **not** validated on hardware in thi
 - Optical-flow camera rotation on a real firing range
 - Gyroscope correlation with visible camera motion
 - OCR of real CODM settings screenshots
-- Any accuracy, latency, battery, or thermal figure
+- Any accuracy, latency, battery, or thermal figure from a physical device
+- Loading and benchmarking a real user-supplied Core ML model on device
 
 Do not treat simulator XCTest success as proof of real-device capture or gameplay measurement. No accuracy percentage is published because none has been measured on CODM footage.
 
@@ -73,41 +77,43 @@ xcodebuild build -project VECTOR.xcodeproj -scheme VECTOR \
 
 Swift sources and project configuration can be edited on Linux. Xcode generation, compilation, simulator tests, device installation, and signing require macOS.
 
-Typical remote workflow:
+- [docs/LINUX_REMOTE_BUILD.md](docs/LINUX_REMOTE_BUILD.md) — Linux edit loop, GitHub Actions / Codemagic runners, pricing and free-tier limits
+- [docs/APPLE_SIGNING_AND_TESTFLIGHT.md](docs/APPLE_SIGNING_AND_TESTFLIGHT.md) — distribution certificate, profile, App Store Connect API key, GitHub Secrets, `ios-release.yml`
+- [docs/IPHONE_INSTALLATION_AND_ACCEPTANCE.md](docs/IPHONE_INSTALLATION_AND_ACCEPTANCE.md) — iPhone 18 Pro install and Phase 1–5 hardware checklist
 
-1. Push the branch.
-2. Let GitHub Actions, Codemagic, or another macOS runner generate the project and compile.
-3. For a device install, open `VECTOR.xcodeproj` on a Mac, select a development team, and run on an iPhone.
-4. For TestFlight, archive on macOS with a distribution certificate and provisioning profile stored only in the CI secret manager, then upload with App Store Connect API keys.
-
-The bundle identifier defaults to `app.vector.codmcalibrator`. Change it before distribution if it is unavailable. No Apple ID password, 2FA code, signing certificate, or provisioning profile belongs in this repository. Hosted macOS minutes and an Apple Developer Program membership may incur cost; free tiers are limited and are not sufficient for routine TestFlight distribution.
+The bundle identifier defaults to `app.vector.codmcalibrator`. Change it before distribution if it is unavailable. No Apple ID password, 2FA code, signing certificate, provisioning profile, or API key belongs in this repository. Hosted macOS minutes and an Apple Developer Program membership may incur cost; free tiers are limited and are not sufficient for routine TestFlight distribution.
 
 ## Capture, import, and privacy
 
-The user starts capture and chooses content in the system picker. The target includes the `screen-capture` background mode, a screen-capture purpose string, a motion purpose string, and a photo-library purpose string for optional video import. Microphone capture stays off. Live frames are copied, analyzed, and released. Videos are not retained by default. There is no analytics SDK.
+The user starts capture and chooses content in the system picker. The target includes the `screen-capture` background mode, a screen-capture purpose string, a motion purpose string, and a photo-library purpose string for optional video import. Microphone capture stays off. Live frames are copied, analyzed, and released. Videos are not retained by default. There is no analytics SDK and no network upload.
 
-If live capture is unavailable, import a recorded training clip. The importer decodes frames with AVFoundation and sends them through the same analysis pipeline.
+If live capture is unavailable, import a recorded training clip. The importer extracts a preview frame so the player can tap or drag a target box or crosshair offset, then decodes frames with AVFoundation and sends them through the same analysis pipeline.
+
+Player Profile can copy a CODM sensitivity checklist, export local JSON/CSV, and wipe local history, models, and state. Checklist values must still be entered manually in CODM.
 
 ## Architecture
 
 - `Core/Capture` — ScreenCaptureKit engine, sampling, telemetry
-- `Core/VideoProcessing` — pixel frames, HUD mask, import, analysis pipeline
-- `Core/Vision` — crosshair, enemy tracking, optical flow, camera motion
+- `Core/VideoProcessing` — pixel frames, HUD mask, import, preview extraction, analysis pipeline
+- `Core/Vision` — crosshair, enemy tracking, optical flow, camera motion, Core ML loader, detector benchmark
 - `Core/Motion` — gyroscope
 - `Core/Metrics` — `e(t)`, `e'(t)`, RMSE, lag, settling, reliability
 - `Core/Calibration` — profiles, OCR, angular conversion
 - `Core/Exercises` — tracking, flick, micro-adjustments, rotations, recoil, ADS, gyroscope
 - `Core/Optimizer` — Gaussian process, Expected Improvement, multi-objective `J(S)`, A/B/A
+- `Core/Charts` — unit-gated chart series builders
 - `Core/Storage` and `Core/Reporting` — local JSON state, session reports
-- `Features/` — SwiftUI interface
+- `Features/` — SwiftUI interface, including Charts and clip calibration
+- `scripts/` and `.github/workflows/` — unsigned CI and optional signed export
 
 ## Scientific limits
 
 - Automatic enemy detection for CODM is not claimed.
+- An imported Core ML model is user-supplied. VECTOR does not publish a fabricated accuracy figure for it.
 - A recommendation is withheld until repeated trials and an A/B/A comparison beat observed noise.
 - Human performance is treated as noisy. VECTOR does not apply a single proportional correction and stop.
 - The app cannot change CODM settings. It can only propose a value to copy.
 
 ## Device acceptance still pending
 
-Start a session on an iPhone, choose full display, switch to CODM training, confirm captured and analyzed FPS move independently, pause and resume, stop, then repeat with an imported clip. Until that run exists, live capture remains device-pending.
+Start a session on an iPhone, choose full display, switch to CODM training, confirm captured and analyzed FPS move independently, pause and resume, stop, then repeat with an imported clip. Follow [docs/IPHONE_INSTALLATION_AND_ACCEPTANCE.md](docs/IPHONE_INSTALLATION_AND_ACCEPTANCE.md). Until that run exists, live capture remains device-pending.

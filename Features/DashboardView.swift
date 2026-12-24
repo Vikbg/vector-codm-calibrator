@@ -11,6 +11,8 @@ struct DashboardView: View {
                     header
                     profileCard
                     lastSessionCard
+                    SessionProgressChart(sessions: session.sessions)
+                    historyCard
                     DisclaimerBanner()
                 }
                 .padding(20)
@@ -83,6 +85,37 @@ struct DashboardView: View {
                 } else {
                     Text("Aucune session analysée pour le moment.")
                         .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var historyCard: some View {
+        VECTORCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Historique local")
+                    .font(.headline)
+                if session.sessions.isEmpty {
+                    Text("Les sessions restent sur l’appareil.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(session.sessions.suffix(8).reversed()) { record in
+                        NavigationLink {
+                            SessionDetailView(session: session, record: record)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(record.exercise.title)
+                                    Text(record.startedAt.formatted(date: .abbreviated, time: .shortened))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(record.metrics.rmse.formatted)
+                                    .font(.footnote.monospacedDigit())
+                            }
+                        }
+                    }
                 }
             }
         }

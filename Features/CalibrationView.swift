@@ -42,6 +42,8 @@ struct CalibrationView: View {
                         }
                     }
 
+                    DetectorLabView(session: session)
+
                     VECTORCard {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("FOV")
