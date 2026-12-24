@@ -99,15 +99,7 @@ final class AdaptiveSamplerAndImportTests: XCTestCase {
             AVVideoHeightKey: frames[0].height
         ]
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
-        input.expectsMediaDataInRealTime = false
-        let receiver = writer.inputPixelBufferReceiver(
-            for: input,
-            pixelBufferAttributes: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey as String: frames[0].width,
-                kCVPixelBufferHeightKey as String: frames[0].height
-            ]
-        )
+        let receiver = writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: nil)
         try writer.start()
         writer.startSession(atSourceTime: .zero)
 
