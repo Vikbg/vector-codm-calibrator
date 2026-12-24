@@ -88,8 +88,7 @@ final class CoreMLEnemyDetector: TargetDetector, @unchecked Sendable {
     let computeUnits: MLComputeUnits
     let modelDescriptor: CoreMLModelDescriptor?
 
-    private let lock = NSLock()
-    private var visionModel: VNCoreMLModel?
+    private let visionModel: VNCoreMLModel?
     private let trackingID = UUID()
     private(set) var lastObservationKind: String = "none"
 
@@ -109,18 +108,10 @@ final class CoreMLEnemyDetector: TargetDetector, @unchecked Sendable {
         CoreMLEnemyDetector(visionModel: nil, descriptor: nil, identifier: "coreml-unavailable")
     }
 
-    var isLoaded: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return visionModel != nil
-    }
+    var isLoaded: Bool { visionModel != nil }
 
     func detect(in frame: PixelFrame) async -> [TargetDetection] {
-        let model: VNCoreMLModel?
-        lock.lock()
-        model = visionModel
-        lock.unlock()
-        guard let model else { return [] }
+        guard let model = visionModel else { return [] }
 
         let request = VNCoreMLRequest(model: model)
         request.imageCropAndScaleOption = .scaleFill
