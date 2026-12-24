@@ -47,9 +47,12 @@ final class AutoAIVisionTests: XCTestCase {
     func testSniperScopeClassifierSeparatesVignetteFromHipfire() {
         let classifier = AimStateClassifier()
         let sniper = classifier.classify(in: AutoAISyntheticFrames.sniperScopeFrame())
+        let goldScope = classifier.classify(in: AutoAISyntheticFrames.goldSniperScopeFrame())
         let hipfire = classifier.classify(in: AutoAISyntheticFrames.hipfireFrame())
         XCTAssertEqual(sniper.state, .sniperScope)
         XCTAssertGreaterThan(sniper.confidence, 0.55)
+        XCTAssertEqual(goldScope.state, .sniperScope)
+        XCTAssertGreaterThan(goldScope.confidence, 0.55)
         XCTAssertEqual(hipfire.state, .hipfire)
         XCTAssertNotEqual(hipfire.state, .sniperScope)
     }

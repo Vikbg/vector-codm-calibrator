@@ -74,7 +74,7 @@ enum PixelScan {
         )
     }
 
-    static func downsampleStride(width: Int, height: Int, maxSide: Int = 480) -> Int {
+    static func downsampleStride(width: Int, height: Int, maxSide: Int = 320) -> Int {
         let longest = max(width, height)
         guard longest > maxSide else { return 1 }
         return max(1, Int((Double(longest) / Double(maxSide)).rounded(.up)))

@@ -84,6 +84,20 @@ enum AutoAISyntheticFrames {
         return PixelFrame(buffer: buffer, timestamp: timestamp, source: .synthetic)!
     }
 
+    /// Gold circular housing with visible HUD corners, closer to real CODM sniper ADS.
+    static func goldSniperScopeFrame(width: Int = 240, height: Int = 136, timestamp: TimeInterval = 0) -> PixelFrame {
+        let buffer = PixelBufferFactory.solid(width: width, height: height, color: rangeGray)!
+        PixelBufferFactory.fillRect(buffer, rect: PixelRect(x: 8, y: 8, width: 28, height: 22), color: .white)
+        PixelBufferFactory.fillRect(buffer, rect: PixelRect(x: 204, y: 10, width: 26, height: 20), color: PixelBufferFactory.BGRA(b: 40, g: 40, r: 40, a: 255))
+        let center = PixelPoint(x: Double(width) / 2, y: Double(height) / 2)
+        let scopeRadius = Double(min(width, height)) * 0.40
+        PixelBufferFactory.fillCircle(buffer, center: center, radius: scopeRadius + 7, color: PixelBufferFactory.BGRA(b: 36, g: 142, r: 196, a: 255))
+        PixelBufferFactory.fillCircle(buffer, center: center, radius: scopeRadius, color: PixelBufferFactory.BGRA(b: 70, g: 74, r: 72, a: 255))
+        drawBullseye(buffer, center: PixelPoint(x: center.x + 16, y: center.y - 4), radius: 13)
+        PixelBufferFactory.drawCrosshair(buffer, center: center, arm: 8, color: .white)
+        return PixelFrame(buffer: buffer, timestamp: timestamp, source: .synthetic)!
+    }
+
     static func hipfireFrame(width: Int = 240, height: Int = 136, timestamp: TimeInterval = 0) -> PixelFrame {
         let buffer = PixelBufferFactory.solid(width: width, height: height, color: rangeGray)!
         PixelBufferFactory.fillRect(

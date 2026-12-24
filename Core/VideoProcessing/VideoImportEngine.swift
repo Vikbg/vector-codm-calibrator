@@ -108,11 +108,13 @@ actor VideoImportEngine {
 
             guard sampler.shouldAnalyze(timestamp: timestamp) else { continue }
             // Copy inside the unsafe sample callback so a non-Sendable CVPixelBuffer is never returned across isolation.
-            let frame = sample.withUnsafeSampleBuffer { buffer -> PixelFrame? in
-                guard let imageBuffer = CMSampleBufferGetImageBuffer(buffer),
-                      let copied = PixelBufferCopy.copy(imageBuffer)
-                else { return nil }
-                return PixelFrame(buffer: copied, timestamp: timestamp, source: source)
+            let frame = autoreleasepool { () -> PixelFrame? in
+                sample.withUnsafeSampleBuffer { buffer -> PixelFrame? in
+                    guard let imageBuffer = CMSampleBufferGetImageBuffer(buffer),
+                          let copied = PixelBufferCopy.copy(imageBuffer)
+                    else { return nil }
+                    return PixelFrame(buffer: copied, timestamp: timestamp, source: source)
+                }
             }
             guard let frame else { continue }
 

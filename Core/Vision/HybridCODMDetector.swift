@@ -32,10 +32,32 @@ final class HybridCODMDetector: TargetDetector, @unchecked Sendable {
     var uiLabel: String { provenance.uiLabel }
 
     func detect(in frame: PixelFrame) async -> [TargetDetection] {
-        lastAimState = AimStateClassifier().classify(in: frame)
         var detections: [TargetDetection] = []
+        let scanned = PixelBufferFactory.withReadableBGRA(frame.buffer) { pixels, width, height, bytesPerRow -> ([BullseyeCandidate], [RedShoulderLEDCandidate], AimStateObservation) in
+            let aim = AimStateClassifier().classify(
+                pixels: pixels,
+                width: width,
+                height: height,
+                bytesPerRow: bytesPerRow
+            )
+            let bullseyes = bullseyeDetector.detect(
+                pixels: pixels,
+                width: width,
+                height: height,
+                bytesPerRow: bytesPerRow
+            )
+            let leds = ledDetector.detect(
+                pixels: pixels,
+                width: width,
+                height: height,
+                bytesPerRow: bytesPerRow,
+                bullseyes: bullseyes
+            )
+            return (bullseyes, leds, aim)
+        }
+        lastAimState = scanned?.2 ?? AimStateObservation(state: .unknown, confidence: 0, method: "unreadable-buffer")
 
-        for bullseye in bullseyeDetector.detect(in: frame) {
+        for bullseye in scanned?.0 ?? [] {
             detections.append(
                 TargetDetection(
                     boundingBox: bullseye.boundingBox,
@@ -49,7 +71,7 @@ final class HybridCODMDetector: TargetDetector, @unchecked Sendable {
             )
         }
 
-        for led in ledDetector.detect(in: frame) {
+        for led in scanned?.1 ?? [] {
             detections.append(
                 TargetDetection(
                     boundingBox: led.enemyBox,
