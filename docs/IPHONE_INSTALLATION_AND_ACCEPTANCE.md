@@ -24,6 +24,23 @@ This path uses automatic development signing. It does not require the GitHub rel
 
 Ad Hoc installs use `export_method=ad-hoc` and a profile that contains the device UDID. Development installs use `export_method=development`.
 
+## Install the unsigned IPA for free (SideStore / AltStore / Sideloadly)
+
+GitHub Actions can build `VECTOR-unsigned.ipa` without an Apple Developer Program membership. The IPA is unsigned, so the iPhone cannot install it by opening the file directly. SideStore, AltStore, and Sideloadly re-sign it with a free Apple ID, then install it on the device.
+
+1. Open this repository on GitHub and go to **Actions**.
+2. Open a successful **iOS Unsigned IPA (Sideload)** run from `main`, a pull request, or a manual **Run workflow**.
+3. Under **Artifacts**, download **VECTOR-unsigned-ipa**. If GitHub wraps the download in another zip, extract it and keep `VECTOR-unsigned.ipa`.
+4. Artifacts expire after 30 days. Re-run the workflow if the download is gone.
+5. Install with one of these free tools:
+   - **SideStore**: open SideStore on the iPhone, tap **+**, and choose `VECTOR-unsigned.ipa`.
+   - **AltStore**: connect the iPhone, open AltStore on the computer, and install `VECTOR-unsigned.ipa` with your Apple ID.
+   - **Sideloadly**: connect the iPhone, drag `VECTOR-unsigned.ipa` into Sideloadly, sign in with a free Apple ID, and start.
+6. On the iPhone, trust the developer profile if iOS asks (**Settings → General → VPN & Device Management**).
+7. Free Apple ID installs expire after 7 days. Refresh or reinstall before they expire.
+
+This path does not use TestFlight and does not need the signing secrets from `ios-release.yml`. A free Apple ID still has Apple's sideload limits, typically three apps and a 7-day lifetime. Installing the IPA does not replace the hardware checklist below: full-display capture still needs a physical iPhone on iOS 27 or later.
+
 ## Hardware acceptance checklist
 
 Record the date, iOS version, CODM version, FOV, and whether each step passed. Do not publish an accuracy percentage from this checklist.

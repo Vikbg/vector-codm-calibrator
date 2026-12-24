@@ -31,7 +31,7 @@ GitHub Actions on Xcode 27.1:
 
 Simulator tests cover mathematical metrics, Gaussian-process acquisition, cost functions, profile persistence, JSON/CSV export, adaptive sampling, synthetic pixel-buffer trajectories, tracking loss, direction changes, irregular timestamps, generated-video import, chart unit gating, Core ML fallback, detector benchmark reporting, and clip-coordinate normalization.
 
-Signed archives are **not** part of pull-request CI. Use `.github/workflows/ios-release.yml` after configuring secrets.
+Signed archives are **not** part of pull-request CI. Use `.github/workflows/ios-release.yml` after configuring secrets. Pull requests and `main` also run `.github/workflows/ios-unsigned-ipa.yml`, which uploads `VECTOR-unsigned.ipa` for free sideloading with SideStore, AltStore, or Sideloadly.
 
 ## What still requires a real iPhone and real CODM footage
 
@@ -79,7 +79,7 @@ Swift sources and project configuration can be edited on Linux. Xcode generation
 
 - [docs/LINUX_REMOTE_BUILD.md](docs/LINUX_REMOTE_BUILD.md) — Linux edit loop, GitHub Actions / Codemagic runners, pricing and free-tier limits
 - [docs/APPLE_SIGNING_AND_TESTFLIGHT.md](docs/APPLE_SIGNING_AND_TESTFLIGHT.md) — distribution certificate, profile, App Store Connect API key, GitHub Secrets, `ios-release.yml`
-- [docs/IPHONE_INSTALLATION_AND_ACCEPTANCE.md](docs/IPHONE_INSTALLATION_AND_ACCEPTANCE.md) — iPhone 18 Pro install and Phase 1–5 hardware checklist
+- [docs/IPHONE_INSTALLATION_AND_ACCEPTANCE.md](docs/IPHONE_INSTALLATION_AND_ACCEPTANCE.md) — iPhone 18 Pro install, free unsigned IPA sideload, and Phase 1–5 hardware checklist
 
 The bundle identifier defaults to `app.vector.codmcalibrator`. Change it before distribution if it is unavailable. No Apple ID password, 2FA code, signing certificate, provisioning profile, or API key belongs in this repository. Hosted macOS minutes and an Apple Developer Program membership may incur cost; free tiers are limited and are not sufficient for routine TestFlight distribution.
 
