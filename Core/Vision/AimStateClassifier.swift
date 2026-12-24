@@ -48,12 +48,19 @@ struct AimStateClassifier: Sendable {
         let corners = cornerLuminance(pixels: pixels, width: width, height: height, bytesPerRow: bytesPerRow)
         let outside = meanAnnulus(pixels: pixels, width: width, height: height, bytesPerRow: bytesPerRow, cx: cx, cy: cy, inner: outerR, outer: minSide * 0.62)
 
-        let vignette = max(0, (center - corners) / 255)
-        let circularDrop = max(0, (center - outside) / 255)
-        let metallicRing = max(0, (ring - outside) / 255)
+        // Relative contrast, not absolute /255: a mid-gray scope interior still
+        // counts as a vignette when the corners and outer annulus are dark.
+        let vignette = relativeDrop(brighter: center, darker: corners)
+        let circularDrop = relativeDrop(brighter: center, darker: outside)
+        let metallicRing = relativeDrop(brighter: ring, darker: outside)
         let cornerDark = corners < 70 ? 1.0 : max(0, 1 - corners / 140)
 
         return max(0, min(1, 0.38 * vignette + 0.27 * circularDrop + 0.20 * metallicRing + 0.15 * cornerDark))
+    }
+
+    private func relativeDrop(brighter: Double, darker: Double) -> Double {
+        let span = max(brighter, 1)
+        return max(0, min(1, (brighter - darker) / span))
     }
 
     private func adsScore(

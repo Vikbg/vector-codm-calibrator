@@ -76,7 +76,9 @@ enum AutoAISyntheticFrames {
     static func sniperScopeFrame(width: Int = 240, height: Int = 136, timestamp: TimeInterval = 0) -> PixelFrame {
         let buffer = PixelBufferFactory.solid(width: width, height: height, color: .black)!
         let center = PixelPoint(x: Double(width) / 2, y: Double(height) / 2)
-        PixelBufferFactory.fillCircle(buffer, center: center, radius: Double(min(width, height)) * 0.40, color: rangeGray)
+        let scopeRadius = Double(min(width, height)) * 0.40
+        PixelBufferFactory.fillCircle(buffer, center: center, radius: scopeRadius + 4, color: PixelBufferFactory.BGRA(b: 40, g: 150, r: 190, a: 255))
+        PixelBufferFactory.fillCircle(buffer, center: center, radius: scopeRadius, color: rangeGray)
         drawBullseye(buffer, center: PixelPoint(x: center.x + 18, y: center.y - 6), radius: 14)
         PixelBufferFactory.drawCrosshair(buffer, center: center, arm: 8, color: .white)
         return PixelFrame(buffer: buffer, timestamp: timestamp, source: .synthetic)!
