@@ -99,26 +99,64 @@ final class AdaptiveSamplerAndImportTests: XCTestCase {
                 kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
             ]
         )
-        XCTAssertTrue(writer.canAdd(input))
+        guard writer.canAdd(input) else {
+            throw NSError(domain: "VECTORTests", code: 4, userInfo: [NSLocalizedDescriptionKey: "AVAssetWriter cannot add the video input."])
+        }
         writer.add(input)
-        XCTAssertTrue(writer.startWriting())
+        guard writer.startWriting() else {
+            throw NSError(domain: "VECTORTests", code: 5, userInfo: [NSLocalizedDescriptionKey: writer.error?.localizedDescription ?? "AVAssetWriter failed to start."])
+        }
         writer.startSession(atSourceTime: .zero)
 
-        for frame in frames {
-            let ready = await waitUntil(timeoutSeconds: 3) {
-                input.isReadyForMoreMediaData
+        // Polling isReadyForMoreMediaData is not enough: AVAssetWriterInput often stays
+        // unready until requestMediaDataWhenReady is used.
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let queue = DispatchQueue(label: "vector.tests.asset-writer")
+            let state = WriterPumpState()
+            input.requestMediaDataWhenReady(on: queue) {
+                while input.isReadyForMoreMediaData && state.index < frames.count {
+                    let frame = frames[state.index]
+                    let time = CMTime(seconds: frame.timestamp, preferredTimescale: 600)
+                    guard adaptor.append(frame.buffer, withPresentationTime: time) else {
+                        state.finish {
+                            continuation.resume(throwing: writer.error ?? NSError(domain: "VECTORTests", code: 6, userInfo: [NSLocalizedDescriptionKey: "AVAssetWriter append failed."]))
+                        }
+                        return
+                    }
+                    state.index += 1
+                }
+                if state.index >= frames.count {
+                    state.finish {
+                        input.markAsFinished()
+                        continuation.resume()
+                    }
+                }
             }
-            guard ready else {
-                throw NSError(domain: "VECTORTests", code: 2, userInfo: [NSLocalizedDescriptionKey: "AVAssetWriter never became ready for more media data."])
+            queue.asyncAfter(deadline: .now() + 8) {
+                state.finish {
+                    continuation.resume(throwing: NSError(domain: "VECTORTests", code: 2, userInfo: [NSLocalizedDescriptionKey: writer.error?.localizedDescription ?? "AVAssetWriter timed out before becoming ready."]))
+                }
             }
-            let time = CMTime(seconds: frame.timestamp, preferredTimescale: 600)
-            XCTAssertTrue(adaptor.append(frame.buffer, withPresentationTime: time))
         }
-        input.markAsFinished()
+
         await writer.finishWriting()
         if writer.status != .completed {
             throw NSError(domain: "VECTORTests", code: 1, userInfo: [NSLocalizedDescriptionKey: writer.error?.localizedDescription ?? "writer failed"])
         }
+    }
+}
+
+private final class WriterPumpState: @unchecked Sendable {
+    var index = 0
+    private var finished = false
+    private let lock = NSLock()
+
+    func finish(_ body: () -> Void) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !finished else { return }
+        finished = true
+        body()
     }
 }
 

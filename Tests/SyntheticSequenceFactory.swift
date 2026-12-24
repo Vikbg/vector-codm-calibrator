@@ -12,7 +12,17 @@ enum SyntheticSequenceFactory {
         backgroundShift: Int = 0
     ) -> PixelFrame {
         let buffer = PixelBufferFactory.solid(width: width, height: height, color: .darkGray)!
-        // Static landmarks so optical flow has background structure.
+        // Interior checker so block matching is not ambiguous on a flat gray field.
+        for tileY in Swift.stride(from: 16, to: height - 16, by: 8) {
+            for tileX in Swift.stride(from: 16, to: width - 16, by: 8) {
+                let shade: UInt8 = ((tileX + tileY + backgroundShift) / 8).isMultiple(of: 2) ? 46 : 72
+                PixelBufferFactory.fillRect(
+                    buffer,
+                    rect: PixelRect(x: Double(tileX + backgroundShift), y: Double(tileY), width: 8, height: 8),
+                    color: PixelBufferFactory.BGRA(b: shade, g: shade, r: shade, a: 255)
+                )
+            }
+        }
         PixelBufferFactory.fillRect(buffer, rect: PixelRect(x: 12 + Double(backgroundShift), y: 10, width: 10, height: 10), color: .white)
         PixelBufferFactory.fillRect(buffer, rect: PixelRect(x: 130 + Double(backgroundShift), y: 70, width: 12, height: 8), color: PixelBufferFactory.BGRA(b: 180, g: 180, r: 40, a: 255))
         PixelBufferFactory.fillRect(

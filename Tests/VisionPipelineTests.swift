@@ -83,6 +83,7 @@ final class VisionPipelineTests: XCTestCase {
         let second = PixelFrame(buffer: shifted, timestamp: 0.03, source: .synthetic)!
         let engine = OpticalFlowEngine()
         engine.stride = 4
+        engine.mask = HUDMask(imageWidth: 160, imageHeight: 90, reticleExclusionRadius: 12, edgeBandFraction: 0)
         _ = engine.estimate(current: first, reticle: PixelPoint(x: 80, y: 45))
         let flow = engine.blockMatch(from: first.buffer, to: second.buffer, reticle: PixelPoint(x: 84, y: 45))
         XCTAssertGreaterThan(flow.sampleCount, 0)
