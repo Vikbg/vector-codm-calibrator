@@ -1,0 +1,72 @@
+name: iOS Unsigned IPA (Sideload)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Core/**'
+      - 'Features/**'
+      - 'App/**'
+      - 'project.yml'
+      - '.github/workflows/ios-unsigned-ipa.yml'
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          XCODE_VERSION="$(xcodebuild -version | awk '/^Xcode / {print $2}')"
+          XCODE_MAJOR="${XCODE_VERSION%%.*}"
+          if [ "$XCODE_MAJOR" -lt 27 ]; then
+            echo "Xcode 27 or later is required; found $XCODE_VERSION" >&2
+            exit 1
+          fi
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build unsigned Release iOS app
+        run: >-
+          xcodebuild build
+          -project VECTOR.xcodeproj
+          -scheme VECTOR
+          -configuration Release
+          -destination 'generic/platform=iOS'
+          -derivedDataPath build/DerivedData
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+          CODE_SIGN_IDENTITY=""
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/VECTOR.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Expected app bundle not found at $APP_PATH" >&2
+            find build/DerivedData/Build/Products -maxdepth 3 >&2
+            exit 1
+          fi
+          rm -rf build/unsigned-ipa build/VECTOR-unsigned.ipa
+          mkdir -p build/unsigned-ipa/Payload
+          cp -R "$APP_PATH" build/unsigned-ipa/Payload/VECTOR.app
+          (cd build/unsigned-ipa && zip -qr ../VECTOR-unsigned.ipa Payload)
+          ls -lh build/VECTOR-unsigned.ipa
+          unzip -l build/VECTOR-unsigned.ipa | head -n 30
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VECTOR-unsigned-ipa
+          path: build/VECTOR-unsigned.ipa
+          retention-days: 30
+          if-no-files-found: error
