@@ -68,7 +68,7 @@ final class ProfileManager: ObservableObject {
 
     private func persistCurrent() async {
         do {
-            var state = try await storage.load()
+            let state = try await storage.load()
             try await persist(into: state)
         } catch {
             try? await persist(into: .empty)

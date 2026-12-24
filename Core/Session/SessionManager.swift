@@ -14,7 +14,7 @@ final class SessionManager: ObservableObject, FrameConsumer {
     @Published var crosshairCalibration = CrosshairCalibration()
     @Published var useSyntheticColorDetector = false
 
-    let capture: ScreenCaptureEngine
+    var capture: ScreenCaptureEngine
     let gyroscope: GyroscopeEngine
     let storage: LocalStorage
     let profiles: ProfileManager

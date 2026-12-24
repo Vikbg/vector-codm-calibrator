@@ -104,7 +104,7 @@ final class VisionPipelineTests: XCTestCase {
     }
 
     func testPipelineProducesPixelErrorsForSyntheticTracking() async {
-        var pipeline = FrameProcessingPipeline()
+        let pipeline = FrameProcessingPipeline()
         pipeline.enemyEngine.detector = ColorBlobDetector()
         let frames = SyntheticSequenceFactory.horizontalTracking(count: 10, lagFrames: 2)
         var samples: [AimSample] = []

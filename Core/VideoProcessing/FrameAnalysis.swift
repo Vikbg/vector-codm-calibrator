@@ -10,7 +10,7 @@ struct FrameAnalysis: Equatable, Sendable {
     var angularError: PixelVector?
 }
 
-struct FrameProcessingPipeline: Sendable {
+final class FrameProcessingPipeline: @unchecked Sendable {
     var crosshairEngine: CrosshairDetectionEngine
     var enemyEngine: EnemyDetectionEngine
     var opticalFlowEngine: OpticalFlowEngine
@@ -31,12 +31,12 @@ struct FrameProcessingPipeline: Sendable {
         self.onTargetRadiusPixels = onTargetRadiusPixels
     }
 
-    mutating func reset() {
+    func reset() {
         enemyEngine.reset()
         opticalFlowEngine.reset()
     }
 
-    mutating func process(_ frame: PixelFrame) async -> FrameAnalysis {
+    func process(_ frame: PixelFrame) async -> FrameAnalysis {
         let crosshair = crosshairEngine.detect(in: frame)
         opticalFlowEngine.mask = HUDMask(
             imageWidth: Double(frame.width),

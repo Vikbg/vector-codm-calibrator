@@ -100,12 +100,12 @@ struct LiveSessionView: View {
                 Text("Télémétrie")
                     .font(.headline)
                 HStack {
-                    metric("Capturées", String(format: "%.1f i/s", session.capture.capturedFramesPerSecond))
-                    metric("Analysées", String(format: "%.1f i/s", session.capture.analyzedFramesPerSecond))
+                    metric("Capturées", value: String(format: "%.1f i/s", session.capture.capturedFramesPerSecond))
+                    metric("Analysées", value: String(format: "%.1f i/s", session.capture.analyzedFramesPerSecond))
                 }
                 HStack {
-                    metric("Thermique", session.capture.telemetry.thermalStateTitle)
-                    metric("Mémoire", String(format: "%.1f Mo", session.capture.telemetry.memoryFootprintMegabytes))
+                    metric("Thermique", value: session.capture.telemetry.thermalStateTitle)
+                    metric("Mémoire", value: String(format: "%.1f Mo", session.capture.telemetry.memoryFootprintMegabytes))
                 }
                 Text("Images reçues : \(session.capture.sampleCount)")
                     .font(.footnote)

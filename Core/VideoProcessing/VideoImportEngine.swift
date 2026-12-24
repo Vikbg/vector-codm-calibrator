@@ -59,13 +59,11 @@ actor VideoImportEngine {
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ]
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: outputSettings)
-        output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output) else {
-            throw VideoImportError.readerFailed("Impossible d’ajouter la sortie vidéo.")
-        }
-        reader.add(output)
-        guard reader.startReading() else {
-            throw VideoImportError.readerFailed(reader.error?.localizedDescription ?? "démarrage refusé")
+        let provider = reader.outputProvider(for: output)
+        do {
+            try reader.start()
+        } catch {
+            throw VideoImportError.readerFailed(error.localizedDescription)
         }
 
         var sampler = AdaptiveSampler(targetFramesPerSecond: samplingMode.analysisFramesPerSecond)
@@ -74,7 +72,7 @@ actor VideoImportEngine {
         var firstTimestamp: TimeInterval?
         var lastTimestamp: TimeInterval = 0
 
-        while reader.status == .reading {
+        while true {
             if cancelled {
                 reader.cancelReading()
                 throw VideoImportError.cancelled
@@ -88,9 +86,17 @@ actor VideoImportEngine {
                 }
             }
 
-            guard let sampleBuffer = output.copyNextSampleBuffer() else { break }
-            guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { continue }
-            let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+            let sample: CMReadySampleBuffer<CMSampleBuffer.DynamicContent>?
+            do {
+                sample = try await provider.next()
+            } catch {
+                throw VideoImportError.readerFailed(error.localizedDescription)
+            }
+            guard let sample else { break }
+
+            let imageBuffer = sample.withUnsafeSampleBuffer { CMSampleBufferGetImageBuffer($0) }
+            guard let imageBuffer else { continue }
+            let timestamp = sample.presentationTimeStamp.seconds
             guard timestamp.isFinite else { continue }
 
             captured.recordSample(at: timestamp)
