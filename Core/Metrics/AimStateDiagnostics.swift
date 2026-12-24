@@ -38,7 +38,7 @@ enum AimStateDiagnosticsBuilder {
         provenance: DetectorProvenance,
         timestampRegularity: Double = 1
     ) -> ClipAimDiagnostics {
-        var engine = AimMetricsEngine()
+        let engine = AimMetricsEngine()
         let overall = engine.report(from: samples, timestampRegularity: timestampRegularity)
         let framesWithTarget = analyses.filter { !$0.target.lost }.count
         let confidences = analyses.compactMap { analysis -> Double? in

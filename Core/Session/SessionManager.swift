@@ -248,7 +248,7 @@ final class SessionManager: ObservableObject, FrameConsumer {
                 at: url,
                 samplingMode: capture.samplingMode.analysisMode
             ) { frame in
-                if let analysis = await analyzer.process(frame) {
+                if let analysis = await self.analyzer.process(frame) {
                     await self.publishAutoProgress(analysis: analysis)
                 }
             }
@@ -296,7 +296,7 @@ final class SessionManager: ObservableObject, FrameConsumer {
                 frames,
                 samplingMode: .highPrecision
             ) { frame in
-                if let analysis = await analyzer.process(frame) {
+                if let analysis = await self.analyzer.process(frame) {
                     await self.publishAutoProgress(analysis: analysis)
                 }
             }
